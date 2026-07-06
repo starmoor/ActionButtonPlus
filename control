@@ -1,0 +1,9 @@
+Package: com.starmoor.actionbuttonplus
+Name: ActionButtonPlus
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: Native double & triple press triggers for iPhone Action Button (rootless & roothide)
+Maintainer: Starmoor
+Author: Starmoor
+Section: Tweaks
+Depends: mobilesubstrate, preferenceloader
