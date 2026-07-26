@@ -1,72 +1,6 @@
 # ActionButtonPlus
 
-[English](#english) | [简体中文](#简体中文)
-
----
-
-<a id="english"></a>
-
-## English
-
-**ActionButtonPlus** is a lightweight jailbreak tweak for Action Button devices (iPhone 15 Pro and newer, **iOS 17.0–17.3.1**, compatible with **iOS 18.x**), supporting both **rootless** and **roothide** (Dopamine / Bootstrap) jailbreaks.
-
-While keeping Apple's native **Long Press** behavior intact, it adds **Double Press** and **Triple Press** triggers (no single press, avoiding accidental triggers) and executes actions directly through iOS's native `WFConfiguredStaccatoAction` catalog and `SBSystemActionControl` / `SBLinkSystemAction` pipeline — giving you the exact same Dynamic Island animations, haptics, sound, and screen-wake behavior as stock iOS.
-
-### Features
-
-- **Native Long Press + Double Press + Triple Press**:
-  - Preserves your native Long Press action and all system behaviors.
-  - Independent Double Press and Triple Press bindings (Double Press fires immediately on release if no Triple Press action is set).
-  - Automatic pass-through when Camera capture or system physical-button override is active (zero shutter lag).
-  - Configurable preview delay (default `120 ms`) to prevent the Dynamic Island preview from flashing during rapid multi-taps.
-- **Integrated into Native Settings → Action Button**:
-  - Embeds a frosted `Long Press | Double Press | Triple Press` segmented switcher and settings gear button directly in the native 3D Action Button settings screen.
-  - Pick any native action (Silent Mode, Focus, Camera, Flashlight, Voice Memos, Translate, Magnifier, Shortcuts, Accessibility, etc.) using Apple's 3D carousel without touching your Long Press setup.
-- **Dedicated PreferenceLoader Page (`Settings → ActionButtonPlus`)**:
-  - Live SpringBoard injection & hardware button status, plus current Long / Double / Triple action summaries.
-  - Quick jump to the corresponding slot in the native 3D Action Button page.
-  - Adjustable multi-tap window, preview delay, custom Long Press duration, pocket suppression respect, screen-off/lock-screen execution rules, coaching suppression, and haptic feedback.
-
-### Build (rootless & roothide)
-
-Zero hardcoded `/var/jb` paths (`jbroot()` for roothide, `ROOT_PATH_NS()` for rootless).
-
-- **roothide**:
-  ```bash
-  THEOS=~/theos-roothide make clean
-  THEOS=~/theos-roothide make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
-  ```
-- **rootless**:
-  ```bash
-  THEOS=~/theos make clean
-  THEOS=~/theos make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
-  ```
-
-### Installation (Sileo / Zebra)
-
-1. Install the `.deb` matching your jailbreak (`roothide` or `rootless`) via Sileo, Zebra, or `dpkg -i` followed by `sbreload`.
-2. The tweak only injects into `com.apple.springboard` and `com.apple.Preferences`.
-3. Configure in **Settings → Action Button** (top `Long | Double | Triple` switcher) or **Settings → ActionButtonPlus**.
-
-### Project Structure
-
-```text
-ActionButtonPlus/
-├── Tweak.x                         # SpringBoard multi-press state machine & SBLinkSystemAction executor
-├── ActionButtonPlusSettings.x      # Native 3D Action Button settings integration & slot defaults routing
-├── ActionButtonPlusPrefs.m         # PreferenceLoader bundle controller & runtime status UI
-├── ABPCommon.h                     # Cross-process prefs, notifications & roothide/rootless path macros
-├── ABPLoc.h                        # Bilingual UI localization (en / zh-Hans)
-├── ABPLog.h                        # On-demand os_log / file logging helper
-├── ABPPSSpec.h                     # Dynamic PSSpecifier builders
-├── layout/                         # PreferenceLoader & PreferenceBundle resources
-├── control                         # Debian / Sileo package metadata
-└── Makefile                        # Dual roothide / rootless Theos build configuration
-```
-
-### License
-
-Released under the [MIT License](LICENSE).
+[简体中文](#简体中文) | [English](#english)
 
 ---
 
@@ -93,27 +27,60 @@ Released under the [MIT License](LICENSE).
   - 支持直接跳转至原生动作按钮对应配置分页；
   - 支持调整连击判定窗口、预览延迟、自定义长按时长、口袋防误触尊重、熄屏/锁屏执行策略、提示语抑制与触感反馈。
 
-### 构建（同时支持 rootless 与 roothide）
-
-代码中无任何硬编码 `/var/jb` 路径（roothide 使用 `jbroot()`，rootless 使用 `ROOT_PATH_NS()`）。
-
-- **roothide**：
-  ```bash
-  THEOS=~/theos-roothide make clean
-  THEOS=~/theos-roothide make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
-  ```
-- **rootless**：
-  ```bash
-  THEOS=~/theos make clean
-  THEOS=~/theos make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
-  ```
-
 ### 安装（Sileo / Zebra）
 
-1. 根据你的越狱环境选择对应的 `.deb`（`roothide` 或 `rootless`），通过 Sileo / Zebra 安装，或使用 `dpkg -i` 安装后执行 `sbreload`。
+1. 在 Sileo 或 Zebra 中添加软件源 `https://repo.rusti.cc/ios/`，按越狱类型安装 `ActionButtonPlus (roothide)` 或 `ActionButtonPlus (rootless)`；也可从 Releases 下载对应 `.deb`，使用 `dpkg -i` 安装后执行 `sbreload`。
 2. 本插件仅注入 `com.apple.springboard` 与 `com.apple.Preferences`，无需开启额外应用注入。
 3. 前往 **设置 → 动作按钮**（顶部切换 `长按 | 双击 | 三击`）或 **设置 → 动作多击** 即可完成配置。
 
-### 开源协议
+---
 
-基于 [MIT License](LICENSE) 开源。
+<a id="english"></a>
+
+## English
+
+**ActionButtonPlus** is a lightweight jailbreak tweak for Action Button devices (iPhone 15 Pro and newer, **iOS 17.0–17.3.1**, compatible with **iOS 18.x**), supporting both **rootless** and **roothide** (Dopamine / Bootstrap) jailbreaks.
+
+While keeping Apple's native **Long Press** behavior intact, it adds **Double Press** and **Triple Press** triggers (no single press, avoiding accidental triggers) and executes actions directly through iOS's native `WFConfiguredStaccatoAction` catalog and `SBSystemActionControl` / `SBLinkSystemAction` pipeline — giving you the exact same Dynamic Island animations, haptics, sound, and screen-wake behavior as stock iOS.
+
+### Features
+
+- **Native Long Press + Double Press + Triple Press**:
+  - Preserves your native Long Press action and all system behaviors.
+  - Independent Double Press and Triple Press bindings (Double Press fires immediately on release if no Triple Press action is set).
+  - Automatic pass-through when Camera capture or system physical-button override is active (zero shutter lag).
+  - Configurable preview delay (default `120 ms`) to prevent the Dynamic Island preview from flashing during rapid multi-taps.
+- **Integrated into Native Settings → Action Button**:
+  - Embeds a frosted `Long Press | Double Press | Triple Press` segmented switcher and settings gear button directly in the native 3D Action Button settings screen.
+  - Pick any native action (Silent Mode, Focus, Camera, Flashlight, Voice Memos, Translate, Magnifier, Shortcuts, Accessibility, etc.) using Apple's 3D carousel without touching your Long Press setup.
+- **Dedicated PreferenceLoader Page (`Settings → ActionButtonPlus`)**:
+  - Live SpringBoard injection & hardware button status, plus current Long / Double / Triple action summaries.
+  - Quick jump to the corresponding slot in the native 3D Action Button page.
+  - Adjustable multi-tap window, preview delay, custom Long Press duration, pocket suppression respect, screen-off/lock-screen execution rules, coaching suppression, and haptic feedback.
+
+### Installation (Sileo / Zebra)
+
+1. Add `https://repo.rusti.cc/ios/` in Sileo or Zebra and install `ActionButtonPlus (roothide)` or `ActionButtonPlus (rootless)` for your jailbreak, or download a `.deb` from Releases and install with `dpkg -i` followed by `sbreload`.
+2. The tweak only injects into `com.apple.springboard` and `com.apple.Preferences`.
+3. Configure in **Settings → Action Button** (top `Long | Double | Triple` switcher) or **Settings → ActionButtonPlus**.
+
+---
+
+## 构建 / Build
+
+代码无硬编码 `/var/jb` 路径 / Zero hardcoded `/var/jb` paths (`jbroot()` for roothide, `ROOT_PATH_NS()` for rootless):
+
+```bash
+# roothide
+THEOS=~/theos-roothide make clean
+THEOS=~/theos-roothide make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
+
+# rootless
+THEOS=~/theos make clean
+THEOS=~/theos make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+```
+
+## 协议与反馈 / License & Support
+
+- [MIT License](LICENSE)
+- [starmoordev@gmail.com](mailto:starmoordev@gmail.com)
