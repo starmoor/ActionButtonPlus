@@ -6,8 +6,8 @@
 #import <objc/message.h>
 #include <notify.h>
 
-#include "ABPCommon.h"
-#include "ABPLoc.h"
+#import "ATCommon.h"
+#import "ATLoc.h"
 #include "ABPPSSpec.h"
 
 @interface PSListController : UIViewController {
@@ -51,38 +51,6 @@ static id ATMakeGroupSpec(NSString *ident, NSString *name, NSString *footer)
         ATSpecSetProperty(grp, footer, @"footerText");
     }
     return grp;
-}
-
-static int ATReadPrefInt(CFStringRef key, int defVal, int lo, int hi)
-{
-    CFPreferencesAppSynchronize(CFSTR(AT_PREFS_DOMAIN));
-    CFPropertyListRef v = CFPreferencesCopyAppValue(key, CFSTR(AT_PREFS_DOMAIN));
-    if (!v) return defVal;
-    id obj = CFBridgingRelease(v);
-    if ([obj respondsToSelector:@selector(intValue)]) {
-        return ATClampInt([obj intValue], lo, hi);
-    }
-    return defVal;
-}
-
-static BOOL ATReadPrefBool(CFStringRef key, BOOL defVal)
-{
-    CFPreferencesAppSynchronize(CFSTR(AT_PREFS_DOMAIN));
-    CFPropertyListRef v = CFPreferencesCopyAppValue(key, CFSTR(AT_PREFS_DOMAIN));
-    if (!v) return defVal;
-    id obj = CFBridgingRelease(v);
-    if ([obj respondsToSelector:@selector(boolValue)]) {
-        return [obj boolValue];
-    }
-    return defVal;
-}
-
-static void ATWritePrefAndNotify(CFStringRef key, CFPropertyListRef val)
-{
-    CFPreferencesSetValue(key, val, CFSTR(AT_PREFS_DOMAIN),
-                          kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
-    CFPreferencesAppSynchronize(CFSTR(AT_PREFS_DOMAIN));
-    ATNotifyPrefsChanged();
 }
 
 #pragma mark - ActionButtonPlusPrefsListController

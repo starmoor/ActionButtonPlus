@@ -1,17 +1,12 @@
-// ActionButtonPlus UI 本地化与通用弹窗（仅 Preferences 侧引用，绝不进入 SpringBoard）：
-//   - 支持简体中文（zh）与英文（en），默认跟随系统语言
-//   - 支持设置内即时切换语言（存入 com.starmoor.actionbuttonplus 域 language 键）
+// ActionButtonPlus UI 本地化与通用弹窗实现（仅 Preferences 侧编译）。
 
-#pragma once
-
-#import <Foundation/Foundation.h>
-#import <UIKit/UIKit.h>
-#include "ABPCommon.h"
+#import "ATLoc.h"
+#import "ATCommon.h"
 
 // 0=en, 1=zh, -1=未初始化
 static int sATResolvedLang = -1;
 
-static inline NSString *ATReadLangPref(void)
+NSString *ATReadLangPref(void)
 {
     CFPropertyListRef v = CFPreferencesCopyAppValue(CFSTR(ATKEY_LANG), CFSTR(AT_PREFS_DOMAIN));
     if (!v) return @"system";
@@ -25,12 +20,12 @@ static inline NSString *ATReadLangPref(void)
     return @"system";
 }
 
-static inline void ATInvalidateLangCache(void)
+void ATInvalidateLangCache(void)
 {
     sATResolvedLang = -1;
 }
 
-static inline int ATResolvedLangCode(void)
+int ATResolvedLangCode(void)
 {
     if (sATResolvedLang >= 0) return sATResolvedLang;
 
@@ -46,12 +41,12 @@ static inline int ATResolvedLangCode(void)
     return sATResolvedLang;
 }
 
-static inline BOOL ATIsChineseUI(void)
+BOOL ATIsChineseUI(void)
 {
     return ATResolvedLangCode() == 1;
 }
 
-static inline void ATWriteLangPref(NSString *code)
+void ATWriteLangPref(NSString *code)
 {
     NSString *val = ([code isEqualToString:@"zh"] || [code isEqualToString:@"en"])
         ? code : @"system";
@@ -65,12 +60,12 @@ static inline void ATWriteLangPref(NSString *code)
                                          NULL, NULL, TRUE);
 }
 
-static inline NSString *ATLoc(NSString *zh, NSString *en)
+NSString *ATLoc(NSString *zh, NSString *en)
 {
     return ATIsChineseUI() ? zh : en;
 }
 
-static inline NSString *ATCurrentLangDisplayName(void)
+NSString *ATCurrentLangDisplayName(void)
 {
     NSString *pref = ATReadLangPref();
     if ([pref isEqualToString:@"zh"]) return @"简体中文";
@@ -78,7 +73,7 @@ static inline NSString *ATCurrentLangDisplayName(void)
     return ATLoc(@"跟随系统", @"Follow System");
 }
 
-static inline void ATPresentLanguagePicker(UIViewController *vc, UIView *sourceView, void (^onChanged)(void))
+void ATPresentLanguagePicker(UIViewController *vc, UIView *sourceView, void (^onChanged)(void))
 {
     if (!vc) return;
     NSString *cur = ATReadLangPref();
@@ -118,13 +113,13 @@ static inline void ATPresentLanguagePicker(UIViewController *vc, UIView *sourceV
     [vc presentViewController:sheet animated:YES completion:nil];
 }
 
-static inline void ATPresentAboutAlert(UIViewController *vc)
+void ATPresentAboutAlert(UIViewController *vc)
 {
     if (!vc) return;
     NSString *title = [NSString stringWithFormat:@"%@  %s",
                        ATLoc(@"动作多击", @"ActionButtonPlus"), AT_VERSION];
     NSString *msg = ATLoc(
-        @"为 iPhone 操作按钮扩展双击与三击触发，保留原生长按，并复用系统原生动作库与灵动岛动画。\n\n作者：Starmoor",
+        @"为 iPhone 动作按钮扩展双击与三击触发，保留原生长按，并复用系统原生动作库与灵动岛动画。\n\n作者：Starmoor",
         @"Adds Double Press and Triple Press triggers to the iPhone Action Button while preserving native Long Press, Dynamic Island animations, and Apple's native action catalog.\n\nAuthor: Starmoor");
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
                                                                    message:msg

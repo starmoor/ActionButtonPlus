@@ -1,112 +1,23 @@
-// ActionButtonPlus 跨进程共享协议：
-// SpringBoard（Tweak.x）、原生设置融合（ActionButtonPlusSettings.x）与独立设置页（ActionButtonPlusPrefs.m）
-// 共用同一套域名、通知名、偏好键、参数范围与 WFConfiguredStaccatoAction 编解码辅助。
+// ActionButtonPlus 跨进程共享实现：
+// CFPreferences 读写、安全 Ivar 探测与 WFConfiguredStaccatoAction 编解码。
 
-#pragma once
-
-#import <Foundation/Foundation.h>
+#import "ATCommon.h"
 #import <objc/runtime.h>
 #import <objc/message.h>
-#include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
 #include <math.h>
 #include <notify.h>
 
-#if defined(THEOS_PACKAGE_SCHEME_ROOTHIDE)
-#include <roothide.h>
-#define AT_JBROOT(path) jbroot(path)
-#else
-#import <rootless.h>
-#define AT_JBROOT(path) ROOT_PATH_NS(path)
-#endif
+BOOL gATDebugLog = NO;
 
-#define AT_VERSION             "1.0.0"
-#define AT_GITHUB_URL          "https://github.com/starmoor/ActionButtonPlus"
-
-// 偏好存储与跨进程通知
-#define AT_PREFS_DOMAIN        "com.starmoor.actionbuttonplus"
-#define AT_PREFS_PATH          "/var/mobile/Library/Preferences/com.starmoor.actionbuttonplus.plist"
-
-#define AT_NOTE_PREFS_CHANGED  "com.starmoor.actionbuttonplus.prefschanged" // Settings/Prefs -> SB：热重载参数与动作缓存
-#define AT_NOTE_STATUS_REQ     "com.starmoor.actionbuttonplus.statusreq"    // Prefs -> SB：请求立即刷新运行状态位掩码
-#define AT_NOTE_STATE          "com.starmoor.actionbuttonplus.state"        // SB -> Prefs：64-bit 运行状态位掩码
-#define AT_NOTE_LANG_CHANGED   "com.starmoor.actionbuttonplus.langchanged"  // Preferences 进程内：语言切换同步
-
-// Preferences 进程内通知：从独立偏好页点进某个触发槽时，告知 ActionButtonPlusSettings 直接切到对应分段
-#define AT_LOCAL_OPEN_SLOT_NOTE @"com.starmoor.actionbuttonplus.openslot"
-
-// SB -> Prefs 状态位掩码
-#define ATSTATE_SB_ALIVE          (1ULL << 0) // SpringBoard 注入存活
-#define ATSTATE_ENABLED           (1ULL << 1) // 总开关已开启
-#define ATSTATE_BUTTON_HOOKED     (1ULL << 2) // 已检测到 SBRingerHardwareButton 实例（设备支持 Action Button）
-#define ATSTATE_DOUBLE_CONFIGURED (1ULL << 3) // 已配置双击动作
-#define ATSTATE_TRIPLE_CONFIGURED (1ULL << 4) // 已配置三击动作
-
-// 触发槽枚举（与原生融合栏 UISegmentedControl 顺序一致）
-typedef NS_ENUM(NSInteger, ATTriggerSlot) {
-    ATSlotLong   = 0,
-    ATSlotDouble = 1,
-    ATSlotTriple = 2,
-};
-
-// 苹果原生 Action Button 在 com.apple.springboard 中的持久化键
-#define AT_SB_DOMAIN           @"com.apple.springboard"
-#define AT_SB_KEY_ARCHIVE      @"SBSystemActionConfiguredActionArchive"
-#define AT_SB_KEY_SECTION      @"SBSystemActionSelectedSectionIdentifier"
-
-// 本插件偏好键
-#define ATKEY_ENABLED           "enabled"
-#define ATKEY_DOUBLE_ARCHIVE    "doubleActionArchive"
-#define ATKEY_DOUBLE_SECTION    "doubleSectionIdentifier"
-#define ATKEY_DOUBLE_NAME       "doubleActionName"
-#define ATKEY_TRIPLE_ARCHIVE    "tripleActionArchive"
-#define ATKEY_TRIPLE_SECTION    "tripleSectionIdentifier"
-#define ATKEY_TRIPLE_NAME       "tripleActionName"
-#define ATKEY_MULTI_TAP_MS      "multiTapWindowMs"
-#define ATKEY_PREVIEW_DELAY_MS  "previewDelayMs"
-#define ATKEY_CUSTOM_LP_ENABLED "customLongPressEnabled"
-#define ATKEY_CUSTOM_LP_MS      "customLongPressMs"
-#define ATKEY_RESPECT_SUPPRESS  "respectSuppression"
-#define ATKEY_ALLOW_SCREEN_OFF  "allowScreenOff"
-#define ATKEY_ALLOW_LOCKED      "allowLocked"
-#define ATKEY_SUPPRESS_COACHING "suppressCoaching"
-#define ATKEY_TAP_HAPTIC        "tapHaptic"
-#define ATKEY_DEBUG_LOG         "debugLog"
-#define ATKEY_LANG              "language"
-
-// 参数范围与默认值（SB / Prefs 同源）
-#define ATMIN_MULTI_TAP_MS      200
-#define ATMAX_MULTI_TAP_MS      500
-#define ATSTEP_MULTI_TAP_MS     25
-#define ATDEF_MULTI_TAP_MS      320
-
-#define ATMIN_PREVIEW_DELAY_MS  0
-#define ATMAX_PREVIEW_DELAY_MS  220
-#define ATSTEP_PREVIEW_DELAY_MS 10
-#define ATDEF_PREVIEW_DELAY_MS  120
-
-#define ATMIN_CUSTOM_LP_MS      250
-#define ATMAX_CUSTOM_LP_MS      800
-#define ATSTEP_CUSTOM_LP_MS     25
-#define ATDEF_CUSTOM_LP_MS      400
-
-#define ATDEF_ENABLED           1
-#define ATDEF_CUSTOM_LP_ENABLED 0
-#define ATDEF_RESPECT_SUPPRESS  1
-#define ATDEF_ALLOW_SCREEN_OFF  1
-#define ATDEF_ALLOW_LOCKED      1
-#define ATDEF_SUPPRESS_COACHING 1
-#define ATDEF_TAP_HAPTIC        0
-#define ATDEF_DEBUG_LOG         0
-
-static inline int ATClampInt(int v, int lo, int hi)
+int ATClampInt(int v, int lo, int hi)
 {
     if (v < lo) return lo;
     if (v > hi) return hi;
     return v;
 }
 
-static inline int ATRoundStepInt(double v, int lo, int hi, int step)
+int ATRoundStepInt(double v, int lo, int hi, int step)
 {
     if (!(v == v)) return lo; // NaN 防护
     int r = (step > 1) ? (int)(llround(v / (double)step) * step) : (int)llround(v);
@@ -116,8 +27,8 @@ static inline int ATRoundStepInt(double v, int lo, int hi, int step)
 #pragma mark - CFPreferences 跨进程读写
 
 // 从 cfprefsd 内存直读最新偏好，避免异步落盘导致的跨进程读旧值竞态；
-// SpringBoard 与 Preferences 在 roothide 下 HOME 路径不同，若 cfDict 为空则读取重定向路径下的偏好文件。
-static inline NSDictionary *ATCopyLivePrefsDict(void)
+// SpringBoard 与 Preferences 在 roothide 下 HOME 路径不同，若 cfDict 为空则回退读取重定向路径下的偏好文件。
+NSDictionary *ATCopyLivePrefsDict(void)
 {
     CFStringRef domain = CFSTR(AT_PREFS_DOMAIN);
     CFPreferencesAppSynchronize(domain);
@@ -142,7 +53,31 @@ static inline NSDictionary *ATCopyLivePrefsDict(void)
     return [NSDictionary dictionaryWithContentsOfFile:@AT_PREFS_PATH] ?: @{};
 }
 
-static inline void ATSetPrefValue(NSString *key, id value)
+BOOL ATReadPrefBool(CFStringRef key, BOOL defVal)
+{
+    CFPreferencesAppSynchronize(CFSTR(AT_PREFS_DOMAIN));
+    CFPropertyListRef v = CFPreferencesCopyAppValue(key, CFSTR(AT_PREFS_DOMAIN));
+    if (!v) return defVal;
+    id obj = CFBridgingRelease(v);
+    if ([obj respondsToSelector:@selector(boolValue)]) {
+        return [obj boolValue];
+    }
+    return defVal;
+}
+
+int ATReadPrefInt(CFStringRef key, int defVal, int lo, int hi)
+{
+    CFPreferencesAppSynchronize(CFSTR(AT_PREFS_DOMAIN));
+    CFPropertyListRef v = CFPreferencesCopyAppValue(key, CFSTR(AT_PREFS_DOMAIN));
+    if (!v) return defVal;
+    id obj = CFBridgingRelease(v);
+    if ([obj respondsToSelector:@selector(intValue)]) {
+        return ATClampInt([obj intValue], lo, hi);
+    }
+    return defVal;
+}
+
+void ATSetPrefValue(NSString *key, id value)
 {
     if (!key) return;
     CFStringRef domain = CFSTR(AT_PREFS_DOMAIN);
@@ -154,14 +89,22 @@ static inline void ATSetPrefValue(NSString *key, id value)
     CFPreferencesAppSynchronize(domain);
 }
 
-static inline void ATNotifyPrefsChanged(void)
+void ATNotifyPrefsChanged(void)
 {
     notify_post(AT_NOTE_PREFS_CHANGED);
 }
 
+void ATWritePrefAndNotify(CFStringRef key, CFPropertyListRef val)
+{
+    CFPreferencesSetValue(key, val, CFSTR(AT_PREFS_DOMAIN),
+                          kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    CFPreferencesAppSynchronize(CFSTR(AT_PREFS_DOMAIN));
+    ATNotifyPrefsChanged();
+}
+
 #pragma mark - 安全 Ivar 访问
 
-static inline id ATGetIvarObject(id obj, const char *name)
+id ATGetIvarObject(id obj, const char *name)
 {
     if (!obj || !name) return nil;
     Ivar ivar = NULL;
@@ -172,7 +115,7 @@ static inline id ATGetIvarObject(id obj, const char *name)
     return object_getIvar(obj, ivar);
 }
 
-static inline NSInteger ATGetIvarInteger(id obj, const char *name, NSInteger fallback)
+NSInteger ATGetIvarInteger(id obj, const char *name, NSInteger fallback)
 {
     if (!obj || !name) return fallback;
     Ivar ivar = NULL;
@@ -195,10 +138,10 @@ static inline NSInteger ATGetIvarInteger(id obj, const char *name, NSInteger fal
 
 #pragma mark - 触发槽键映射
 
-static inline void ATSlotKeys(ATTriggerSlot slot,
-                              NSString *__autoreleasing *outArchiveKey,
-                              NSString *__autoreleasing *outSectionKey,
-                              NSString *__autoreleasing *outNameKey)
+void ATSlotKeys(ATTriggerSlot slot,
+                NSString *__autoreleasing *outArchiveKey,
+                NSString *__autoreleasing *outSectionKey,
+                NSString *__autoreleasing *outNameKey)
 {
     if (slot == ATSlotDouble) {
         if (outArchiveKey) *outArchiveKey = @ATKEY_DOUBLE_ARCHIVE;
@@ -217,7 +160,7 @@ static inline void ATSlotKeys(ATTriggerSlot slot,
 
 #pragma mark - VoiceShortcutClient / WFConfiguredStaccatoAction 辅助
 
-static inline void ATEnsureVoiceShortcutClientLoaded(void)
+void ATEnsureVoiceShortcutClientLoaded(void)
 {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -227,7 +170,7 @@ static inline void ATEnsureVoiceShortcutClientLoaded(void)
     });
 }
 
-static inline NSSet<Class> *ATAllowedStaccatoClasses(void)
+NSSet<Class> *ATAllowedStaccatoClasses(void)
 {
     static NSSet<Class> *sClasses = nil;
     static dispatch_once_t once;
@@ -257,7 +200,7 @@ static inline NSSet<Class> *ATAllowedStaccatoClasses(void)
     return sClasses;
 }
 
-static inline id ATUnarchiveStaccatoAction(NSData *data)
+id ATUnarchiveStaccatoAction(NSData *data)
 {
     if (![data isKindOfClass:[NSData class]] || data.length == 0) return nil;
     ATEnsureVoiceShortcutClientLoaded();
@@ -276,7 +219,7 @@ static inline id ATUnarchiveStaccatoAction(NSData *data)
     return action;
 }
 
-static inline BOOL ATIsNothingStaccatoAction(id action)
+BOOL ATIsNothingStaccatoAction(id action)
 {
     if (!action) return YES;
     const char *nothingNames[] = {
@@ -297,7 +240,7 @@ static inline BOOL ATIsNothingStaccatoAction(id action)
     return NO;
 }
 
-static inline NSData *ATArchiveNothingStaccatoAction(void)
+NSData *ATArchiveNothingStaccatoAction(void)
 {
     static NSData *sCachedNothingArchive = nil;
     static dispatch_once_t once;
@@ -322,7 +265,7 @@ static inline NSData *ATArchiveNothingStaccatoAction(void)
     return sCachedNothingArchive;
 }
 
-static inline NSString *ATExtractActionDisplayName(id action)
+NSString *ATExtractActionDisplayName(id action)
 {
     if (!action || ATIsNothingStaccatoAction(action)) return nil;
     if ([action respondsToSelector:@selector(name)]) {
@@ -332,7 +275,7 @@ static inline NSString *ATExtractActionDisplayName(id action)
     return nil;
 }
 
-static inline NSString *ATLocalizedSectionFallback(NSString *sectionIdentifier, BOOL isChinese)
+NSString *ATLocalizedSectionFallback(NSString *sectionIdentifier, BOOL isChinese)
 {
     if (![sectionIdentifier isKindOfClass:[NSString class]] || sectionIdentifier.length == 0) {
         return nil;
@@ -376,10 +319,10 @@ static inline NSString *ATLocalizedSectionFallback(NSString *sectionIdentifier, 
     return sectionIdentifier;
 }
 
-static inline NSString *ATDescribeStaccatoAction(NSData *archive,
-                                                 NSString *sectionFallback,
-                                                 NSString *cachedName,
-                                                 BOOL isChinese)
+NSString *ATDescribeStaccatoAction(NSData *archive,
+                                   NSString *sectionFallback,
+                                   NSString *cachedName,
+                                   BOOL isChinese)
 {
     id action = ATUnarchiveStaccatoAction(archive);
     if (action) {

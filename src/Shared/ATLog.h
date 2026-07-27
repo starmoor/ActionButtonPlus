@@ -8,17 +8,9 @@
 #include <stdio.h>
 #include <sys/stat.h>
 
-#ifndef AT_JBROOT
-#if defined(THEOS_PACKAGE_SCHEME_ROOTHIDE)
-#include <roothide.h>
-#define AT_JBROOT(path) jbroot(path)
-#else
-#import <rootless.h>
-#define AT_JBROOT(path) ROOT_PATH_NS(path)
-#endif
-#endif
+#import "ATCommon.h"
 
-static BOOL gATDebugLog = NO;
+extern BOOL gATDebugLog;
 
 static inline os_log_t ATLogHandle(void)
 {

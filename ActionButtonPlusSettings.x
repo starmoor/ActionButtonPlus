@@ -9,8 +9,8 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 
-#include "ABPCommon.h"
-#include "ABPLoc.h"
+#import "ATCommon.h"
+#import "ATLoc.h"
 
 static const void * const kATIsSBDefaultsKey  = &kATIsSBDefaultsKey;
 static const void * const kATSegControlKey    = &kATSegControlKey;
