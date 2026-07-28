@@ -1,20 +1,22 @@
-// ActionButtonPlus（动作多击）SpringBoard 引擎
-// 为 iPhone 操作按钮（Action Button）提供双击与三击触发，保留原生长按，
-// 复用系统原生 SBSystemActionControl 执行链与灵动岛动画、音效及震动反馈。
+// ActionButtonPlus SpringBoard 多击引擎实现：
+// 为 iPhone 动作按钮提供双击与三击触发，保留原生长按，
+// 复用系统原生 SBSystemActionControl 执行链与灵动岛动画、音效及触感反馈。
 
-#import <Foundation/Foundation.h>
-#import <UIKit/UIKit.h>
-#import <substrate.h>
-#import <objc/runtime.h>
-#import <objc/message.h>
-#include <dispatch/dispatch.h>
-#include <mach/mach_time.h>
-#include <notify.h>
-
+#import "ATMultiTapEngine.h"
 #import "ATCommon.h"
 #import "ATLog.h"
 
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#include <dispatch/dispatch.h>
+#include <mach/mach_time.h>
+#include <math.h>
+#include <notify.h>
+
 #pragma mark - 偏好与运行状态
+
+static ATSpringBoardOrigIMPs gOrig = {0};
+static ATInstallDataSourceHookFn gInstallDSHook = NULL;
 
 static BOOL     gEnabled              = ATDEF_ENABLED;
 static int      gMultiTapWindowMs     = ATDEF_MULTI_TAP_MS;
@@ -55,21 +57,6 @@ static BOOL     gBypassHook             = NO;
 static BOOL     gExecutingMultiTap      = NO;
 static id       gTemporaryOverrideAct   = nil;
 
-#pragma mark - 原始 IMP 保存
-
-static IMP o_initWithCtrlSupp         = NULL;
-static IMP o_setHardwareCoordinator   = NULL;
-static IMP o_buttonDown               = NULL;
-static IMP o_buttonLongPress          = NULL;
-static IMP o_buttonUp                 = NULL;
-static IMP o_cancelPress              = NULL;
-static IMP o_setLongPressTimeout      = NULL;
-static IMP o_arbiterDownTime          = NULL;
-static IMP o_canPresentCoaching       = NULL;
-static IMP o_shouldPerformSuppressed  = NULL;
-static IMP o_selectedSystemAction     = NULL;
-static Class gHookedDataSourceClass   = Nil;
-
 #pragma mark - 定时器辅助
 
 static void ATCancelTimer(dispatch_source_t __strong *timerRef)
@@ -92,7 +79,7 @@ static dispatch_source_t ATScheduleMainTimer(int delayMs, dispatch_block_t block
 
 #pragma mark - 状态广播
 
-static void ATPublishRuntimeState(void)
+void ATEnginePublishRuntimeState(void)
 {
     static int sTok = -1;
     static dispatch_once_t once;
@@ -108,7 +95,7 @@ static void ATPublishRuntimeState(void)
     notify_set_state(sTok, bits);
 }
 
-#pragma mark - SBSystemAction 构造与 DataSource Hook
+#pragma mark - SBSystemAction 构造与缓存
 
 static id ATBuildSystemAction(NSData *archive, id dataSource)
 {
@@ -116,8 +103,8 @@ static id ATBuildSystemAction(NSData *archive, id dataSource)
     if (!cfg || ATIsNothingStaccatoAction(cfg)) return nil;
 
     id identity = ATGetIvarObject(dataSource, "_instanceIdentity");
-    if (!identity && o_selectedSystemAction && dataSource) {
-        id cur = ((id (*)(id, SEL))o_selectedSystemAction)(dataSource, @selector(selectedSystemAction));
+    if (!identity && gOrig.selectedSystemAction && dataSource) {
+        id cur = ((id (*)(id, SEL))gOrig.selectedSystemAction)(dataSource, @selector(selectedSystemAction));
         if (cur && [cur respondsToSelector:@selector(instanceIdentity)]) {
             identity = ((id (*)(id, SEL))objc_msgSend)(cur, @selector(instanceIdentity));
         }
@@ -170,46 +157,7 @@ static void ATRebuildCachedActionsIfNeeded(void)
     ATLog("Rebuilt actions: ds=%@ doubleArchLen=%lu doubleAct=%@ tripleArchLen=%lu tripleAct=%@",
           ds, (unsigned long)gDoubleArchive.length, gDoubleAction,
           (unsigned long)gTripleArchive.length, gTripleAction);
-    ATPublishRuntimeState();
-}
-
-static id H_selectedSystemAction(id self, SEL _cmd)
-{
-    if (gTemporaryOverrideAct && self == gObservedDataSource) {
-        return gTemporaryOverrideAct;
-    }
-    return ((id (*)(id, SEL))o_selectedSystemAction)(self, _cmd);
-}
-
-static void ATInstallDataSourceHookIfNeeded(id dataSource)
-{
-    if (!dataSource) return;
-    gObservedDataSource = dataSource;
-    if (gHookedDataSourceClass) return;
-
-    SEL sel = @selector(selectedSystemAction);
-    Class targetCls = Nil;
-    for (Class c = object_getClass(dataSource); c; c = class_getSuperclass(c)) {
-        unsigned int count = 0;
-        Method *list = class_copyMethodList(c, &count);
-        BOOL found = NO;
-        for (unsigned int i = 0; i < count; i++) {
-            if (method_getName(list[i]) == sel) {
-                found = YES;
-                break;
-            }
-        }
-        if (list) free(list);
-        if (found) {
-            targetCls = c;
-            break;
-        }
-    }
-    if (targetCls) {
-        MSHookMessageEx(targetCls, sel, (IMP)H_selectedSystemAction, &o_selectedSystemAction);
-        gHookedDataSourceClass = targetCls;
-        ATLog("Hooked selectedSystemAction on %s", class_getName(targetCls));
-    }
+    ATEnginePublishRuntimeState();
 }
 
 static void ATApplyCustomLongPressTimeout(void)
@@ -233,19 +181,28 @@ static void ATApplyCustomLongPressTimeout(void)
     gApplyingCustomLP = NO;
 }
 
-static void ATAttachRingerButton(id btn)
+static void ATEnsureDataSourceObserved(id dataSource)
+{
+    if (!dataSource) return;
+    gObservedDataSource = dataSource;
+    if (gInstallDSHook) {
+        gInstallDSHook(dataSource);
+    }
+}
+
+void ATEngineAttachRingerButton(id btn)
 {
     if (!btn) return;
     gRingerButton = btn;
     id ctrl = ATGetIvarObject(btn, "_systemActionControl");
     id ds = ATGetIvarObject(ctrl, "_dataSource");
-    ATInstallDataSourceHookIfNeeded(ds);
+    ATEnsureDataSourceObserved(ds);
     ATRebuildCachedActionsIfNeeded();
     ATApplyCustomLongPressTimeout();
-    ATPublishRuntimeState();
+    ATEnginePublishRuntimeState();
 }
 
-#pragma mark - 偏好加载
+#pragma mark - 偏好加载与初始化
 
 static void ATApplyPrefsDict(NSDictionary *p)
 {
@@ -274,14 +231,31 @@ static void ATApplyPrefsDict(NSDictionary *p)
     }
 }
 
-static void ATReloadPrefsLive(void)
+void ATEngineBootstrap(const ATSpringBoardOrigIMPs *imps, ATInstallDataSourceHookFn installDSHook)
+{
+    if (imps) gOrig = *imps;
+    gInstallDSHook = installDSHook;
+    NSDictionary *p = ATCopyLivePrefsDict();
+    ATApplyPrefsDict(p);
+    ATLog("bootstrap: keys=%lu enabled=%d doubleLen=%lu tripleLen=%lu",
+          (unsigned long)p.count, gEnabled,
+          (unsigned long)gDoubleArchive.length, (unsigned long)gTripleArchive.length);
+    ATEnginePublishRuntimeState();
+}
+
+void ATEngineUpdateSelectedActionOrigIMP(IMP origIMP)
+{
+    gOrig.selectedSystemAction = origIMP;
+}
+
+void ATEngineReloadPrefsLive(void)
 {
     @autoreleasepool {
         NSDictionary *p = ATCopyLivePrefsDict();
         ATApplyPrefsDict(p);
         ATRebuildCachedActionsIfNeeded();
         ATApplyCustomLongPressTimeout();
-        ATPublishRuntimeState();
+        ATEnginePublishRuntimeState();
     }
 }
 
@@ -302,8 +276,8 @@ static BOOL ATIsSceneOverrideOrCameraActive(id btn)
             NSString *bid = ((id (*)(id, SEL))objc_msgSend)(frontApp, @selector(bundleIdentifier));
             if ([bid isEqualToString:@"com.apple.camera"]) {
                 id ds = gObservedDataSource;
-                if (ds && o_selectedSystemAction) {
-                    id cur = ((id (*)(id, SEL))o_selectedSystemAction)(ds, @selector(selectedSystemAction));
+                if (ds && gOrig.selectedSystemAction) {
+                    id cur = ((id (*)(id, SEL))gOrig.selectedSystemAction)(ds, @selector(selectedSystemAction));
                     if (cur && [cur respondsToSelector:@selector(isCameraCaptureAction)]) {
                         BOOL isCam = ((BOOL (*)(id, SEL))objc_msgSend)(cur, @selector(isCameraCaptureAction));
                         if (isCam) {
@@ -354,7 +328,7 @@ static void ATExecuteMultiTapAction(id btn, id arbiter, id targetAction)
     if (!btn || !targetAction) return;
     if (!ATCanExecuteMultiTapNow()) return;
 
-    ATInstallDataSourceHookIfNeeded(ATGetIvarObject(ATGetIvarObject(btn, "_systemActionControl"), "_dataSource"));
+    ATEnsureDataSourceObserved(ATGetIvarObject(ATGetIvarObject(btn, "_systemActionControl"), "_dataSource"));
     if (!gObservedDataSource) return;
 
     // 防御性清理可能残留的预览 assertion，避免 "an executor is already previewing"
@@ -377,9 +351,9 @@ static void ATExecuteMultiTapAction(id btn, id arbiter, id targetAction)
         gTemporaryOverrideAct = targetAction;
         gExecutingMultiTap = YES;
 
-        ((void (*)(id, SEL, id))o_buttonDown)(btn, @selector(performActionsForButtonDown:), arbiterArg);
-        ((void (*)(id, SEL, id))o_buttonLongPress)(btn, @selector(performActionsForButtonLongPress:), arbiterArg);
-        ((void (*)(id, SEL, id))o_buttonUp)(btn, @selector(performActionsForButtonUp:), arbiterArg);
+        ((void (*)(id, SEL, id))gOrig.buttonDown)(btn, @selector(performActionsForButtonDown:), arbiterArg);
+        ((void (*)(id, SEL, id))gOrig.buttonLongPress)(btn, @selector(performActionsForButtonLongPress:), arbiterArg);
+        ((void (*)(id, SEL, id))gOrig.buttonUp)(btn, @selector(performActionsForButtonUp:), arbiterArg);
     } @finally {
         gExecutingMultiTap = NO;
         gTemporaryOverrideAct = nil;
@@ -387,34 +361,29 @@ static void ATExecuteMultiTapAction(id btn, id arbiter, id targetAction)
     }
 }
 
-#pragma mark - SBRingerHardwareButton Hooks
+#pragma mark - 状态机与 Hook 回调处理
 
-static id H_initWithCtrlSupp(id self, SEL _cmd, id ctrl, id supp)
+id ATEngineResolveSelectedSystemAction(id dataSource, SEL _cmd)
 {
-    id ret = ((id (*)(id, SEL, id, id))o_initWithCtrlSupp)(self, _cmd, ctrl, supp);
-    if (ret) ATAttachRingerButton(ret);
-    return ret;
+    if (gTemporaryOverrideAct && dataSource == gObservedDataSource) {
+        return gTemporaryOverrideAct;
+    }
+    return ((id (*)(id, SEL))gOrig.selectedSystemAction)(dataSource, _cmd);
 }
 
-static void H_setHardwareCoordinator(id self, SEL _cmd, id coordinator)
+void ATEngineHandleButtonDown(id btn, SEL _cmd, id arbiter)
 {
-    ((void (*)(id, SEL, id))o_setHardwareCoordinator)(self, _cmd, coordinator);
-    ATAttachRingerButton(self);
-}
-
-static void H_buttonDown(id self, SEL _cmd, id arbiter)
-{
-    ATLog("H_buttonDown: bypass=%d enabled=%d d=%d t=%d tapCount=%ld",
+    ATLog("buttonDown: bypass=%d enabled=%d d=%d t=%d tapCount=%ld",
           gBypassHook, gEnabled, gDoubleAction != nil, gTripleAction != nil, (long)gTapCount);
     if (gBypassHook) {
-        ((void (*)(id, SEL, id))o_buttonDown)(self, _cmd, arbiter);
+        ((void (*)(id, SEL, id))gOrig.buttonDown)(btn, _cmd, arbiter);
         return;
     }
 
-    ATAttachRingerButton(self);
+    ATEngineAttachRingerButton(btn);
     gLastArbiter = arbiter;
-    if (arbiter && o_arbiterDownTime) {
-        uint64_t dt = ((uint64_t (*)(id, SEL))o_arbiterDownTime)(arbiter, @selector(downTime));
+    if (arbiter && gOrig.arbiterDownTime) {
+        uint64_t dt = ((uint64_t (*)(id, SEL))gOrig.arbiterDownTime)(arbiter, @selector(downTime));
         gLastButtonDownTime = dt ?: mach_absolute_time();
     } else {
         gLastButtonDownTime = mach_absolute_time();
@@ -422,18 +391,18 @@ static void H_buttonDown(id self, SEL _cmd, id arbiter)
 
     if (!gEnabled || (!gDoubleAction && !gTripleAction)) {
         ATLog("buttonDown passthrough: enabled=%d d=%@ t=%@", gEnabled, gDoubleAction, gTripleAction);
-        ((void (*)(id, SEL, id))o_buttonDown)(self, _cmd, arbiter);
+        ((void (*)(id, SEL, id))gOrig.buttonDown)(btn, _cmd, arbiter);
         return;
     }
 
-    if (ATIsSceneOverrideOrCameraActive(self)) {
+    if (ATIsSceneOverrideOrCameraActive(btn)) {
         gPassThroughCurrentPress = YES;
         ATCancelTimer(&gMultiTapTimer);
         ATCancelTimer(&gPreviewTimer);
         gTapCount = 0;
         gButtonDown = YES;
         gForwardedDown = YES;
-        ((void (*)(id, SEL, id))o_buttonDown)(self, _cmd, arbiter);
+        ((void (*)(id, SEL, id))gOrig.buttonDown)(btn, _cmd, arbiter);
         return;
     }
 
@@ -448,9 +417,9 @@ static void H_buttonDown(id self, SEL _cmd, id arbiter)
     if (gTapCount == 0) {
         if (gPreviewDelayMs <= 0) {
             gForwardedDown = YES;
-            ((void (*)(id, SEL, id))o_buttonDown)(self, _cmd, arbiter);
+            ((void (*)(id, SEL, id))gOrig.buttonDown)(btn, _cmd, arbiter);
         } else {
-            __weak id weakBtn = self;
+            __weak id weakBtn = btn;
             __weak id weakArb = arbiter;
             gPreviewTimer = ATScheduleMainTimer(gPreviewDelayMs, ^{
                 gPreviewTimer = nil;
@@ -460,7 +429,7 @@ static void H_buttonDown(id self, SEL _cmd, id arbiter)
                     gForwardedDown = YES;
                     ATLog("Preview delay elapsed, forwarding native down");
                     gBypassHook = YES;
-                    ((void (*)(id, SEL, id))o_buttonDown)(strongBtn, @selector(performActionsForButtonDown:), weakArb);
+                    ((void (*)(id, SEL, id))gOrig.buttonDown)(strongBtn, @selector(performActionsForButtonDown:), weakArb);
                     gBypassHook = NO;
                 }
             });
@@ -468,17 +437,17 @@ static void H_buttonDown(id self, SEL _cmd, id arbiter)
     }
 }
 
-static void H_buttonLongPress(id self, SEL _cmd, id arbiter)
+void ATEngineHandleButtonLongPress(id btn, SEL _cmd, id arbiter)
 {
-    ATLog("H_buttonLongPress: bypass=%d pass=%d forwarded=%d",
+    ATLog("buttonLongPress: bypass=%d pass=%d forwarded=%d",
           gBypassHook, gPassThroughCurrentPress, gForwardedDown);
-    if (gBypassHook || gPassThroughCurrentPress || ATGetIvarObject(self, "_overrideButtonUpHandler") != nil) {
-        ((void (*)(id, SEL, id))o_buttonLongPress)(self, _cmd, arbiter);
+    if (gBypassHook || gPassThroughCurrentPress || ATGetIvarObject(btn, "_overrideButtonUpHandler") != nil) {
+        ((void (*)(id, SEL, id))gOrig.buttonLongPress)(btn, _cmd, arbiter);
         return;
     }
 
     if (!gEnabled || (!gDoubleAction && !gTripleAction)) {
-        ((void (*)(id, SEL, id))o_buttonLongPress)(self, _cmd, arbiter);
+        ((void (*)(id, SEL, id))gOrig.buttonLongPress)(btn, _cmd, arbiter);
         return;
     }
 
@@ -489,25 +458,25 @@ static void H_buttonLongPress(id self, SEL _cmd, id arbiter)
 
     if (!gForwardedDown) {
         gForwardedDown = YES;
-        ((void (*)(id, SEL, id))o_buttonDown)(self, @selector(performActionsForButtonDown:), arbiter);
+        ((void (*)(id, SEL, id))gOrig.buttonDown)(btn, @selector(performActionsForButtonDown:), arbiter);
     }
-    ((void (*)(id, SEL, id))o_buttonLongPress)(self, _cmd, arbiter);
+    ((void (*)(id, SEL, id))gOrig.buttonLongPress)(btn, _cmd, arbiter);
 }
 
-static void H_buttonUp(id self, SEL _cmd, id arbiter)
+void ATEngineHandleButtonUp(id btn, SEL _cmd, id arbiter)
 {
-    ATLog("H_buttonUp: bypass=%d pass=%d didLP=%d forwarded=%d tapCount=%ld",
+    ATLog("buttonUp: bypass=%d pass=%d didLP=%d forwarded=%d tapCount=%ld",
           gBypassHook, gPassThroughCurrentPress, gDidFireLongPress, gForwardedDown, (long)gTapCount);
     if (gBypassHook) {
-        ((void (*)(id, SEL, id))o_buttonUp)(self, _cmd, arbiter);
+        ((void (*)(id, SEL, id))gOrig.buttonUp)(btn, _cmd, arbiter);
         return;
     }
 
-    if (gPassThroughCurrentPress || ATGetIvarObject(self, "_overrideButtonUpHandler") != nil) {
+    if (gPassThroughCurrentPress || ATGetIvarObject(btn, "_overrideButtonUpHandler") != nil) {
         gPassThroughCurrentPress = NO;
         gButtonDown = NO;
         gForwardedDown = NO;
-        ((void (*)(id, SEL, id))o_buttonUp)(self, _cmd, arbiter);
+        ((void (*)(id, SEL, id))gOrig.buttonUp)(btn, _cmd, arbiter);
         return;
     }
 
@@ -515,7 +484,7 @@ static void H_buttonUp(id self, SEL _cmd, id arbiter)
         gButtonDown = NO;
         gForwardedDown = NO;
         gTapCount = 0;
-        ((void (*)(id, SEL, id))o_buttonUp)(self, _cmd, arbiter);
+        ((void (*)(id, SEL, id))gOrig.buttonUp)(btn, _cmd, arbiter);
         return;
     }
 
@@ -526,14 +495,14 @@ static void H_buttonUp(id self, SEL _cmd, id arbiter)
         gDidFireLongPress = NO;
         gForwardedDown = NO;
         gTapCount = 0;
-        ((void (*)(id, SEL, id))o_buttonUp)(self, _cmd, arbiter);
+        ((void (*)(id, SEL, id))gOrig.buttonUp)(btn, _cmd, arbiter);
         return;
     }
 
     if (gForwardedDown) {
         // 用户按压时间超过 previewDelayMs 但未满长按，先结束原生预览
         gForwardedDown = NO;
-        ((void (*)(id, SEL, id))o_buttonUp)(self, _cmd, arbiter);
+        ((void (*)(id, SEL, id))gOrig.buttonUp)(btn, _cmd, arbiter);
     }
 
     gTapCount += 1;
@@ -547,9 +516,9 @@ static void H_buttonUp(id self, SEL _cmd, id arbiter)
     } else if (gTapCount == 2) {
         if (!gTripleAction) {
             gTapCount = 0;
-            ATExecuteMultiTapAction(self, arbiter, gDoubleAction);
+            ATExecuteMultiTapAction(btn, arbiter, gDoubleAction);
         } else {
-            __weak id weakBtn = self;
+            __weak id weakBtn = btn;
             __weak id weakArb = arbiter;
             gMultiTapTimer = ATScheduleMainTimer(gMultiTapWindowMs, ^{
                 gMultiTapTimer = nil;
@@ -563,17 +532,17 @@ static void H_buttonUp(id self, SEL _cmd, id arbiter)
     } else {
         gTapCount = 0;
         if (gTripleAction) {
-            ATExecuteMultiTapAction(self, arbiter, gTripleAction);
+            ATExecuteMultiTapAction(btn, arbiter, gTripleAction);
         }
     }
 }
 
-static void H_cancelPress(id self, SEL _cmd)
+void ATEngineHandleCancelPress(id btn, SEL _cmd)
 {
-    ATLog("H_cancelPress: bypass=%d pass=%d forwarded=%d",
+    ATLog("cancelPress: bypass=%d pass=%d forwarded=%d",
           gBypassHook, gPassThroughCurrentPress, gForwardedDown);
     if (gBypassHook) {
-        ((void (*)(id, SEL))o_cancelPress)(self, _cmd);
+        ((void (*)(id, SEL))gOrig.cancelPress)(btn, _cmd);
         return;
     }
 
@@ -583,20 +552,18 @@ static void H_cancelPress(id self, SEL _cmd)
     gButtonDown = NO;
     gDidFireLongPress = NO;
 
-    if (gPassThroughCurrentPress || gForwardedDown || ATGetIvarObject(self, "_overrideButtonUpHandler") != nil) {
+    if (gPassThroughCurrentPress || gForwardedDown || ATGetIvarObject(btn, "_overrideButtonUpHandler") != nil) {
         gPassThroughCurrentPress = NO;
         gForwardedDown = NO;
-        ((void (*)(id, SEL))o_cancelPress)(self, _cmd);
+        ((void (*)(id, SEL))gOrig.cancelPress)(btn, _cmd);
     }
 }
 
-#pragma mark - SBHIDButtonStateArbiter / SBSystemActionControl / SBSystemAction Hooks
-
-static void H_setLongPressTimeout(id self, SEL _cmd, double timeout)
+double ATEngineAdjustedLongPressTimeout(id arbiter, double timeout)
 {
     double finalTimeout = timeout;
-    if (!gApplyingCustomLP && [self respondsToSelector:@selector(delegate)]) {
-        id del = ((id (*)(id, SEL))objc_msgSend)(self, @selector(delegate));
+    if (!gApplyingCustomLP && [arbiter respondsToSelector:@selector(delegate)]) {
+        id del = ((id (*)(id, SEL))objc_msgSend)(arbiter, @selector(delegate));
         Class ringerCls = objc_getClass("SBRingerHardwareButton");
         if (del && ringerCls && [del isKindOfClass:ringerCls]) {
             if (timeout < 0.55) {
@@ -608,92 +575,23 @@ static void H_setLongPressTimeout(id self, SEL _cmd, double timeout)
             }
         }
     }
-    ((void (*)(id, SEL, double))o_setLongPressTimeout)(self, _cmd, finalTimeout);
+    return finalTimeout;
 }
 
-static uint64_t H_arbiterDownTime(id self, SEL _cmd)
+uint64_t ATEngineResolveArbiterDownTime(uint64_t origTime)
 {
-    uint64_t t = ((uint64_t (*)(id, SEL))o_arbiterDownTime)(self, _cmd);
-    if (gExecutingMultiTap && t == 0) {
+    if (gExecutingMultiTap && origTime == 0) {
         return gLastButtonDownTime ?: mach_absolute_time();
     }
-    return t;
+    return origTime;
 }
 
-static BOOL H_canPresentCoaching(id self, SEL _cmd, id controller, id action)
+BOOL ATEngineShouldSuppressCoaching(void)
 {
-    if (gEnabled && gSuppressCoaching && (gDoubleAction || gTripleAction)) {
-        return NO;
-    }
-    return ((BOOL (*)(id, SEL, id, id))o_canPresentCoaching)(self, _cmd, controller, action);
+    return (gEnabled && gSuppressCoaching && (gDoubleAction || gTripleAction));
 }
 
-static BOOL H_shouldPerformWhenSuppressed(id self, SEL _cmd)
+BOOL ATEngineShouldForcePerformWhenSuppressed(void)
 {
-    if (gExecutingMultiTap && !gRespectSuppression) {
-        return YES;
-    }
-    return ((BOOL (*)(id, SEL))o_shouldPerformSuppressed)(self, _cmd);
-}
-
-#pragma mark - 构造入口
-
-%ctor
-{
-    @autoreleasepool {
-        NSDictionary *p = ATCopyLivePrefsDict();
-        ATApplyPrefsDict(p);
-        ATLog("ctor: keys=%lu enabled=%d doubleLen=%lu tripleLen=%lu",
-              (unsigned long)p.count, gEnabled,
-              (unsigned long)gDoubleArchive.length, (unsigned long)gTripleArchive.length);
-
-        Class ringerCls = objc_getClass("SBRingerHardwareButton");
-        ATLog("ctor: ringerCls=%@ arbiterCls=%@ sysCtrlCls=%@ sysActCls=%@",
-              ringerCls, objc_getClass("SBHIDButtonStateArbiter"),
-              objc_getClass("SBSystemActionControl"), objc_getClass("SBSystemAction"));
-        if (ringerCls) {
-            MSHookMessageEx(ringerCls, @selector(initWithSystemActionControl:suppressionManager:),
-                            (IMP)H_initWithCtrlSupp, &o_initWithCtrlSupp);
-            MSHookMessageEx(ringerCls, @selector(setHardwareButtonCoordinator:),
-                            (IMP)H_setHardwareCoordinator, &o_setHardwareCoordinator);
-            MSHookMessageEx(ringerCls, @selector(performActionsForButtonDown:),
-                            (IMP)H_buttonDown, &o_buttonDown);
-            MSHookMessageEx(ringerCls, @selector(performActionsForButtonLongPress:),
-                            (IMP)H_buttonLongPress, &o_buttonLongPress);
-            MSHookMessageEx(ringerCls, @selector(performActionsForButtonUp:),
-                            (IMP)H_buttonUp, &o_buttonUp);
-            MSHookMessageEx(ringerCls, @selector(cancelHardwareButtonPress),
-                            (IMP)H_cancelPress, &o_cancelPress);
-        }
-
-        Class arbiterCls = objc_getClass("SBHIDButtonStateArbiter");
-        if (arbiterCls) {
-            MSHookMessageEx(arbiterCls, @selector(setLongPressTimeout:),
-                            (IMP)H_setLongPressTimeout, &o_setLongPressTimeout);
-            MSHookMessageEx(arbiterCls, @selector(downTime),
-                            (IMP)H_arbiterDownTime, &o_arbiterDownTime);
-        }
-
-        Class sysCtrlCls = objc_getClass("SBSystemActionControl");
-        if (sysCtrlCls) {
-            MSHookMessageEx(sysCtrlCls, @selector(systemActionCoachingController:canPresentCoachingForAction:),
-                            (IMP)H_canPresentCoaching, &o_canPresentCoaching);
-        }
-
-        Class sysActCls = objc_getClass("SBSystemAction");
-        if (sysActCls) {
-            MSHookMessageEx(sysActCls, @selector(shouldBePerformedWhenSuppressed),
-                            (IMP)H_shouldPerformWhenSuppressed, &o_shouldPerformSuppressed);
-        }
-
-        int t1 = 0, t2 = 0;
-        notify_register_dispatch(AT_NOTE_PREFS_CHANGED, &t1, dispatch_get_main_queue(), ^(__unused int tok) {
-            ATReloadPrefsLive();
-        });
-        notify_register_dispatch(AT_NOTE_STATUS_REQ, &t2, dispatch_get_main_queue(), ^(__unused int tok) {
-            ATPublishRuntimeState();
-        });
-
-        ATPublishRuntimeState();
-    }
+    return (gExecutingMultiTap && !gRespectSuppression);
 }

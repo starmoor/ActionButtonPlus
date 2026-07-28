@@ -10,17 +10,17 @@ endif
 endif
 
 ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
-COMMON_CFLAGS = -fobjc-arc -Os -Isrc/Shared -DTHEOS_PACKAGE_SCHEME_ROOTHIDE=1
+COMMON_CFLAGS = -fobjc-arc -Os -Isrc/Shared -Isrc/SpringBoard -DTHEOS_PACKAGE_SCHEME_ROOTHIDE=1
 COMMON_LDFLAGS = -lroothide
 else
-COMMON_CFLAGS = -fobjc-arc -Os -Isrc/Shared -DTHEOS_PACKAGE_SCHEME_ROOTLESS=1
+COMMON_CFLAGS = -fobjc-arc -Os -Isrc/Shared -Isrc/SpringBoard -DTHEOS_PACKAGE_SCHEME_ROOTLESS=1
 COMMON_LDFLAGS =
 endif
 
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = ActionButtonPlus ActionButtonPlusSettings
-ActionButtonPlus_FILES = Tweak.x src/Shared/ATCommon.m
+ActionButtonPlus_FILES = src/SpringBoard/Tweak.x src/SpringBoard/ATMultiTapEngine.m src/Shared/ATCommon.m
 ActionButtonPlus_CFLAGS = $(COMMON_CFLAGS)
 ActionButtonPlus_LDFLAGS = $(COMMON_LDFLAGS)
 
