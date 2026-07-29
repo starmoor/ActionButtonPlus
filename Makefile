@@ -10,10 +10,10 @@ endif
 endif
 
 ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
-COMMON_CFLAGS = -fobjc-arc -Os -Isrc/Shared -Isrc/SpringBoard -DTHEOS_PACKAGE_SCHEME_ROOTHIDE=1
+COMMON_CFLAGS = -fobjc-arc -Os -Isrc/Shared -Isrc/SpringBoard -Isrc/Settings -DTHEOS_PACKAGE_SCHEME_ROOTHIDE=1
 COMMON_LDFLAGS = -lroothide
 else
-COMMON_CFLAGS = -fobjc-arc -Os -Isrc/Shared -Isrc/SpringBoard -DTHEOS_PACKAGE_SCHEME_ROOTLESS=1
+COMMON_CFLAGS = -fobjc-arc -Os -Isrc/Shared -Isrc/SpringBoard -Isrc/Settings -DTHEOS_PACKAGE_SCHEME_ROOTLESS=1
 COMMON_LDFLAGS =
 endif
 
@@ -24,7 +24,7 @@ ActionButtonPlus_FILES = src/SpringBoard/Tweak.x src/SpringBoard/ATMultiTapEngin
 ActionButtonPlus_CFLAGS = $(COMMON_CFLAGS)
 ActionButtonPlus_LDFLAGS = $(COMMON_LDFLAGS)
 
-ActionButtonPlusSettings_FILES = ActionButtonPlusSettings.x src/Shared/ATCommon.m src/Shared/ATLoc.m
+ActionButtonPlusSettings_FILES = src/Settings/SettingsHooks.x src/Settings/ATSlotStoreRouter.m src/Settings/ATNativeOverlayController.m src/Shared/ATCommon.m src/Shared/ATLoc.m
 ActionButtonPlusSettings_CFLAGS = $(COMMON_CFLAGS)
 ActionButtonPlusSettings_LDFLAGS = $(COMMON_LDFLAGS)
 
