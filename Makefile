@@ -10,10 +10,10 @@ endif
 endif
 
 ifeq ($(THEOS_PACKAGE_SCHEME),roothide)
-COMMON_CFLAGS = -fobjc-arc -Os -Isrc/Shared -Isrc/SpringBoard -Isrc/Settings -DTHEOS_PACKAGE_SCHEME_ROOTHIDE=1
+COMMON_CFLAGS = -fobjc-arc -Os -Isrc/Shared -Isrc/SpringBoard -Isrc/Settings -Isrc/Prefs -DTHEOS_PACKAGE_SCHEME_ROOTHIDE=1
 COMMON_LDFLAGS = -lroothide
 else
-COMMON_CFLAGS = -fobjc-arc -Os -Isrc/Shared -Isrc/SpringBoard -Isrc/Settings -DTHEOS_PACKAGE_SCHEME_ROOTLESS=1
+COMMON_CFLAGS = -fobjc-arc -Os -Isrc/Shared -Isrc/SpringBoard -Isrc/Settings -Isrc/Prefs -DTHEOS_PACKAGE_SCHEME_ROOTLESS=1
 COMMON_LDFLAGS =
 endif
 
@@ -29,7 +29,7 @@ ActionButtonPlusSettings_CFLAGS = $(COMMON_CFLAGS)
 ActionButtonPlusSettings_LDFLAGS = $(COMMON_LDFLAGS)
 
 BUNDLE_NAME = ActionButtonPlusPrefs
-ActionButtonPlusPrefs_FILES = ActionButtonPlusPrefs.m src/Shared/ATCommon.m src/Shared/ATLoc.m
+ActionButtonPlusPrefs_FILES = src/Prefs/ActionButtonPlusPrefsController.m src/Shared/ATCommon.m src/Shared/ATLoc.m
 ActionButtonPlusPrefs_CFLAGS = $(COMMON_CFLAGS)
 ActionButtonPlusPrefs_LDFLAGS = $(COMMON_LDFLAGS)
 ActionButtonPlusPrefs_INSTALL_PATH = /Library/PreferenceBundles

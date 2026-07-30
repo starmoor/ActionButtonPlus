@@ -1,72 +1,22 @@
-// ActionButtonPlus（动作多击）PreferenceLoader 设置控制器
+// ActionButtonPlus（动作多击）PreferenceLoader 设置控制器实现。
 
-#import <Foundation/Foundation.h>
-#import <UIKit/UIKit.h>
+#import "ActionButtonPlusPrefsController.h"
+#import "ATPSSpecHelper.h"
+#import "ATCommon.h"
+#import "ATLoc.h"
+
 #import <objc/runtime.h>
 #import <objc/message.h>
 #include <notify.h>
 
-#import "ATCommon.h"
-#import "ATLoc.h"
-#include "ABPPSSpec.h"
-
-@interface PSListController : UIViewController {
-@protected
-    NSArray *_specifiers;
-}
-- (NSArray *)specifiers;
-- (void)reloadSpecifiers;
-- (void)reloadSpecifierID:(NSString *)identifier animated:(BOOL)animated;
-- (void)insertSpecifier:(id)specifier afterSpecifierID:(NSString *)afterID animated:(BOOL)animated;
-- (void)insertContiguousSpecifiers:(NSArray *)specifiers afterSpecifierID:(NSString *)afterID animated:(BOOL)animated;
-- (void)removeSpecifierID:(NSString *)identifier animated:(BOOL)animated;
-- (id)specifierForID:(NSString *)identifier;
-- (id)rootController;
-- (id)parentController;
-@end
-
-#pragma mark - Specifier 构造与偏好读写
-
-static id ATMakeSpec(NSString *name, id target, SEL setSel, SEL getSel, long cellType, NSString *ident)
-{
-    Class specCls = objc_getClass("PSSpecifier");
-    if (!specCls) return nil;
-    id sp = ((id (*)(Class, SEL, id, id, SEL, SEL, Class, long, BOOL))objc_msgSend)(
-        specCls,
-        @selector(preferenceSpecifierNamed:target:set:get:detail:cell:edit:),
-        name, target, setSel, getSel, Nil, cellType, NO);
-    if (sp && ident) {
-        ATSpecSetProperty(sp, ident, @"id");
-    }
-    return sp;
-}
-
-static id ATMakeGroupSpec(NSString *ident, NSString *name, NSString *footer)
-{
-    Class specCls = objc_getClass("PSSpecifier");
-    if (!specCls) return nil;
-    id grp = ((id (*)(Class, SEL, id, id))objc_msgSend)(
-        specCls, @selector(groupSpecifierWithID:name:), ident, name);
-    if (grp && footer) {
-        ATSpecSetProperty(grp, footer, @"footerText");
-    }
-    return grp;
-}
-
-#pragma mark - ActionButtonPlusPrefsListController
-
-@interface ActionButtonPlusPrefsListController : PSListController {
+@implementation ActionButtonPlusPrefsListController {
     int _renderedLangCode;
     int _stateTok;
     uint64_t _lastStateBits;
     NSTimer *_pollTimer;
     BOOL _showingCustomLPSlider;
-    id _langObserver;
     id _fgObserver;
 }
-@end
-
-@implementation ActionButtonPlusPrefsListController
 
 - (instancetype)init
 {
@@ -83,10 +33,6 @@ static id ATMakeGroupSpec(NSString *ident, NSString *name, NSString *footer)
 {
     [_pollTimer invalidate];
     _pollTimer = nil;
-    if (_langObserver) {
-        [[NSNotificationCenter defaultCenter] removeObserver:_langObserver];
-        _langObserver = nil;
-    }
     if (_fgObserver) {
         [[NSNotificationCenter defaultCenter] removeObserver:_fgObserver];
         _fgObserver = nil;
@@ -180,24 +126,21 @@ static id ATMakeGroupSpec(NSString *ident, NSString *name, NSString *footer)
 - (NSArray *)buildCustomLPSliderSpecifiers
 {
     NSMutableArray *list = [NSMutableArray array];
-    id valSpec = ATMakeSpec(
-        ATLoc(@"长按触发时长", @"Long Press Duration"),
-        self, NULL, @selector(getCustomLPText:),
-        kATTitleValueCell, @"AT_SPEC_CUSTOM_LP_VAL");
+    id valSpec = ATMakeSpec(ATLoc(@"长按触发时长", @"Long Press Duration"),
+                            self, NULL, @selector(getCustomLPText:),
+                            kATTitleValueCell, @"AT_SPEC_CUSTOM_LP_VAL");
     if (valSpec) [list addObject:valSpec];
 
-    id sliderSpec = ATMakeSpec(
-        @"", self, @selector(setCustomLPValue:specifier:), @selector(getCustomLPValue:),
-        kATSliderCell, @"AT_SPEC_CUSTOM_LP_SLIDER");
-    if (sliderSpec) {
-        ATSpecSetProperty(sliderSpec, @(ATMIN_CUSTOM_LP_MS), @"min");
-        ATSpecSetProperty(sliderSpec, @(ATMAX_CUSTOM_LP_MS), @"max");
-        ATSpecSetProperty(sliderSpec, @(ATDEF_CUSTOM_LP_MS), @"default");
-        ATSpecSetProperty(sliderSpec, @NO, @"showValue");
-        ATSpecSetProperty(sliderSpec, @YES, @"isContinuous");
-        [list addObject:sliderSpec];
-    }
+    id sliderSpec = ATMakeSliderSpec(self, @selector(setCustomLPValue:specifier:), @selector(getCustomLPValue:),
+                                     ATMIN_CUSTOM_LP_MS, ATMAX_CUSTOM_LP_MS, ATDEF_CUSTOM_LP_MS,
+                                     @"AT_SPEC_CUSTOM_LP_SLIDER");
+    if (sliderSpec) [list addObject:sliderSpec];
     return list;
+}
+
+- (void)appendIfNonNil:(id)spec toArray:(NSMutableArray *)arr
+{
+    if (spec) [arr addObject:spec];
 }
 
 - (NSArray *)specifiers
@@ -206,208 +149,136 @@ static id ATMakeGroupSpec(NSString *ident, NSString *name, NSString *footer)
         NSMutableArray *arr = [NSMutableArray array];
 
         // 1. 核心开关与运行状态
-        id mainGrp = ATMakeGroupSpec(
+        [self appendIfNonNil:ATMakeGroupSpec(
             @"AT_GRP_MAIN",
             ATLoc(@"核心与状态", @"Core & Status"),
-            ATLoc(@"仅支持长按（原生）、双击与三击，不提供单击以彻底避免误触；所有动作复用系统原生执行链与灵动岛动画。",
-                  @"Supports native Long Press, Double Press, and Triple Press (no single press to prevent accidental triggers). All actions run through iOS's native Dynamic Island & haptic pipeline."));
-        if (mainGrp) [arr addObject:mainGrp];
+            ATLoc(@"保留原生长按，扩展双击与三击（不设单击以防误触）。",
+                  @"Preserves native Long Press and adds Double & Triple Press.")) toArray:arr];
 
-        id enableSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSwitchSpec(
             ATLoc(@"启用动作多击", @"Enable ActionButtonPlus"),
             self, @selector(setEnabled:specifier:), @selector(getEnabled:),
-            kATSwitchCell, @"AT_SPEC_ENABLED");
-        if (enableSpec) {
-            ATSpecSetProperty(enableSpec, @YES, @"default");
-            [arr addObject:enableSpec];
-        }
+            YES, @"AT_SPEC_ENABLED") toArray:arr];
 
-        id statusSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSpec(
             ATLoc(@"运行状态", @"Status"),
             self, NULL, @selector(getStatusText:),
-            kATTitleValueCell, @"AT_SPEC_STATUS");
-        if (statusSpec) [arr addObject:statusSpec];
+            kATTitleValueCell, @"AT_SPEC_STATUS") toArray:arr];
 
         // 2. 触发动作配置（直通原生 3D 界面）
-        id actionsGrp = ATMakeGroupSpec(
+        [self appendIfNonNil:ATMakeGroupSpec(
             @"AT_GRP_ACTIONS",
             ATLoc(@"触发动作配置", @"Trigger Actions"),
-            ATLoc(@"点击任意触发方式将直接打开系统原生「动作按钮」3D 选择界面并定位到对应槽位；你也可以直接在「设置 → 动作按钮」顶部切换触发方式。",
-                  @"Tap any trigger to open Apple's native Action Button 3D picker directly on that slot. You can also switch triggers at the top of Settings → Action Button."));
-        if (actionsGrp) [arr addObject:actionsGrp];
+            ATLoc(@"点击直达系统「动作按钮」对应槽位，也可在顶部切换。",
+                  @"Tap a slot to configure it in Apple's native Action Button UI.")) toArray:arr];
 
-        id longSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSpec(
             ATLoc(@"长按（原生）", @"Long Press (Native)"),
             self, NULL, @selector(getLongActionSummary:),
-            kATTitleValueCell, @"AT_SPEC_SLOT_LONG");
-        if (longSpec) [arr addObject:longSpec];
+            kATTitleValueCell, @"AT_SPEC_SLOT_LONG") toArray:arr];
 
-        id doubleSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSpec(
             ATLoc(@"双击", @"Double Press"),
             self, NULL, @selector(getDoubleActionSummary:),
-            kATTitleValueCell, @"AT_SPEC_SLOT_DOUBLE");
-        if (doubleSpec) [arr addObject:doubleSpec];
+            kATTitleValueCell, @"AT_SPEC_SLOT_DOUBLE") toArray:arr];
 
-        id tripleSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSpec(
             ATLoc(@"三击", @"Triple Press"),
             self, NULL, @selector(getTripleActionSummary:),
-            kATTitleValueCell, @"AT_SPEC_SLOT_TRIPLE");
-        if (tripleSpec) [arr addObject:tripleSpec];
+            kATTitleValueCell, @"AT_SPEC_SLOT_TRIPLE") toArray:arr];
 
-        id openNativeBtn = ATMakeSpec(
+        [self appendIfNonNil:ATMakeButtonSpec(
             ATLoc(@"前往系统「动作按钮」3D 界面", @"Open Native Action Button UI"),
-            self, NULL, NULL, kATButtonCell, @"AT_SPEC_OPEN_NATIVE");
-        if (openNativeBtn) {
-            if ([openNativeBtn respondsToSelector:@selector(setButtonAction:)]) {
-                ((void (*)(id, SEL, SEL))objc_msgSend)(openNativeBtn, @selector(setButtonAction:), @selector(openNativeActionButton:));
-            } else {
-                ATSpecSetProperty(openNativeBtn, NSStringFromSelector(@selector(openNativeActionButton:)), @"action");
-            }
-            [arr addObject:openNativeBtn];
-        }
+            self, @selector(openNativeActionButton:),
+            @"AT_SPEC_OPEN_NATIVE") toArray:arr];
 
         // 3. 触发手感与防误触
-        id feelGrp = ATMakeGroupSpec(
+        [self appendIfNonNil:ATMakeGroupSpec(
             @"AT_GRP_FEEL",
             ATLoc(@"触发手感与防误触", @"Timing & Anti-Accidental"),
-            ATLoc(@"「长按预览延迟」会推迟首击灵动岛展开的时机，避免快速双击/三击时灵动岛闪现。如未设置三击动作，双击抬手瞬间即刻响应，零多余等待。",
-                  @"Preview Delay postpones the Dynamic Island hold preview on the first tap so quick double/triple presses never flicker. When Triple Press is Not Set, Double Press triggers immediately on the second release with zero extra delay."));
-        if (feelGrp) [arr addObject:feelGrp];
+            ATLoc(@"预览延迟可避免连按闪现灵动岛；未设三击时双击抬手即触发。",
+                  @"Preview Delay prevents Dynamic Island flicker on quick taps. Double Press fires immediately when Triple Press is unset.")) toArray:arr];
 
-        id winValSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSpec(
             ATLoc(@"多击判定窗口", @"Multi-Press Window"),
             self, NULL, @selector(getMultiTapText:),
-            kATTitleValueCell, @"AT_SPEC_MULTITAP_VAL");
-        if (winValSpec) [arr addObject:winValSpec];
+            kATTitleValueCell, @"AT_SPEC_MULTITAP_VAL") toArray:arr];
 
-        id winSlider = ATMakeSpec(
-            @"", self, @selector(setMultiTapValue:specifier:), @selector(getMultiTapValue:),
-            kATSliderCell, @"AT_SPEC_MULTITAP_SLIDER");
-        if (winSlider) {
-            ATSpecSetProperty(winSlider, @(ATMIN_MULTI_TAP_MS), @"min");
-            ATSpecSetProperty(winSlider, @(ATMAX_MULTI_TAP_MS), @"max");
-            ATSpecSetProperty(winSlider, @(ATDEF_MULTI_TAP_MS), @"default");
-            ATSpecSetProperty(winSlider, @NO, @"showValue");
-            ATSpecSetProperty(winSlider, @YES, @"isContinuous");
-            [arr addObject:winSlider];
-        }
+        [self appendIfNonNil:ATMakeSliderSpec(
+            self, @selector(setMultiTapValue:specifier:), @selector(getMultiTapValue:),
+            ATMIN_MULTI_TAP_MS, ATMAX_MULTI_TAP_MS, ATDEF_MULTI_TAP_MS,
+            @"AT_SPEC_MULTITAP_SLIDER") toArray:arr];
 
-        id prevValSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSpec(
             ATLoc(@"长按预览延迟", @"Hold Preview Delay"),
             self, NULL, @selector(getPreviewDelayText:),
-            kATTitleValueCell, @"AT_SPEC_PREVIEW_VAL");
-        if (prevValSpec) [arr addObject:prevValSpec];
+            kATTitleValueCell, @"AT_SPEC_PREVIEW_VAL") toArray:arr];
 
-        id prevSlider = ATMakeSpec(
-            @"", self, @selector(setPreviewDelayValue:specifier:), @selector(getPreviewDelayValue:),
-            kATSliderCell, @"AT_SPEC_PREVIEW_SLIDER");
-        if (prevSlider) {
-            ATSpecSetProperty(prevSlider, @(ATMIN_PREVIEW_DELAY_MS), @"min");
-            ATSpecSetProperty(prevSlider, @(ATMAX_PREVIEW_DELAY_MS), @"max");
-            ATSpecSetProperty(prevSlider, @(ATDEF_PREVIEW_DELAY_MS), @"default");
-            ATSpecSetProperty(prevSlider, @NO, @"showValue");
-            ATSpecSetProperty(prevSlider, @YES, @"isContinuous");
-            [arr addObject:prevSlider];
-        }
+        [self appendIfNonNil:ATMakeSliderSpec(
+            self, @selector(setPreviewDelayValue:specifier:), @selector(getPreviewDelayValue:),
+            ATMIN_PREVIEW_DELAY_MS, ATMAX_PREVIEW_DELAY_MS, ATDEF_PREVIEW_DELAY_MS,
+            @"AT_SPEC_PREVIEW_SLIDER") toArray:arr];
 
-        id customLPSwitch = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSwitchSpec(
             ATLoc(@"自定义原生长按时长", @"Custom Hold Duration"),
             self, @selector(setCustomLPEnabled:specifier:), @selector(getCustomLPEnabled:),
-            kATSwitchCell, @"AT_SPEC_CUSTOM_LP_SW");
-        if (customLPSwitch) {
-            ATSpecSetProperty(customLPSwitch, @NO, @"default");
-            [arr addObject:customLPSwitch];
-        }
+            NO, @"AT_SPEC_CUSTOM_LP_SW") toArray:arr];
 
         if (_showingCustomLPSlider) {
             [arr addObjectsFromArray:[self buildCustomLPSliderSpecifiers]];
         }
 
-        id suppressSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSwitchSpec(
             ATLoc(@"尊重口袋防误触", @"Respect Pocket Suppression"),
             self, @selector(setRespectSuppress:specifier:), @selector(getRespectSuppress:),
-            kATSwitchCell, @"AT_SPEC_SUPPRESS");
-        if (suppressSpec) {
-            ATSpecSetProperty(suppressSpec, @YES, @"default");
-            [arr addObject:suppressSpec];
-        }
+            YES, @"AT_SPEC_SUPPRESS") toArray:arr];
 
-        id screenOffSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSwitchSpec(
             ATLoc(@"熄屏时允许双击/三击", @"Allow When Screen Off"),
             self, @selector(setAllowScreenOff:specifier:), @selector(getAllowScreenOff:),
-            kATSwitchCell, @"AT_SPEC_SCREEN_OFF");
-        if (screenOffSpec) {
-            ATSpecSetProperty(screenOffSpec, @YES, @"default");
-            [arr addObject:screenOffSpec];
-        }
+            YES, @"AT_SPEC_SCREEN_OFF") toArray:arr];
 
-        id lockedSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSwitchSpec(
             ATLoc(@"锁屏时允许双击/三击", @"Allow When Locked"),
             self, @selector(setAllowLocked:specifier:), @selector(getAllowLocked:),
-            kATSwitchCell, @"AT_SPEC_LOCKED");
-        if (lockedSpec) {
-            ATSpecSetProperty(lockedSpec, @YES, @"default");
-            [arr addObject:lockedSpec];
-        }
+            YES, @"AT_SPEC_LOCKED") toArray:arr];
 
-        id coachSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSwitchSpec(
             ATLoc(@"抑制「按住以开启」提示", @"Suppress \"Hold\" Coaching"),
             self, @selector(setSuppressCoaching:specifier:), @selector(getSuppressCoaching:),
-            kATSwitchCell, @"AT_SPEC_COACHING");
-        if (coachSpec) {
-            ATSpecSetProperty(coachSpec, @YES, @"default");
-            [arr addObject:coachSpec];
-        }
+            YES, @"AT_SPEC_COACHING") toArray:arr];
 
-        id hapticSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSwitchSpec(
             ATLoc(@"触发前轻触反馈", @"Pre-Trigger Tap Haptic"),
             self, @selector(setTapHaptic:specifier:), @selector(getTapHaptic:),
-            kATSwitchCell, @"AT_SPEC_HAPTIC");
-        if (hapticSpec) {
-            ATSpecSetProperty(hapticSpec, @NO, @"default");
-            [arr addObject:hapticSpec];
-        }
+            NO, @"AT_SPEC_HAPTIC") toArray:arr];
 
         // 4. 更多与重置
-        id moreGrp = ATMakeGroupSpec(
+        [self appendIfNonNil:ATMakeGroupSpec(
             @"AT_GRP_MORE",
             ATLoc(@"更多", @"More"),
-            ATLoc(@"调试日志通过 os_log 输出，默认关闭；可在控制台筛选 subsystem:com.starmoor.actionbuttonplus 查看。",
-                  @"Debug logs use os_log and are off by default; filter subsystem:com.starmoor.actionbuttonplus in Console."));
-        if (moreGrp) [arr addObject:moreGrp];
+            ATLoc(@"调试日志默认关闭，可在控制台筛选 com.starmoor.actionbuttonplus。",
+                  @"Debug logs are off by default; filter com.starmoor.actionbuttonplus in Console.")) toArray:arr];
 
-        id clearBtn = ATMakeSpec(
+        [self appendIfNonNil:ATMakeButtonSpec(
             ATLoc(@"清除双击与三击动作", @"Clear Double & Triple Actions"),
-            self, NULL, NULL, kATButtonCell, @"AT_SPEC_CLEAR_ACTIONS");
-        if (clearBtn) {
-            if ([clearBtn respondsToSelector:@selector(setButtonAction:)]) {
-                ((void (*)(id, SEL, SEL))objc_msgSend)(clearBtn, @selector(setButtonAction:), @selector(confirmClearMultiTapActions:));
-            } else {
-                ATSpecSetProperty(clearBtn, NSStringFromSelector(@selector(confirmClearMultiTapActions:)), @"action");
-            }
-            [arr addObject:clearBtn];
-        }
+            self, @selector(confirmClearMultiTapActions:),
+            @"AT_SPEC_CLEAR_ACTIONS") toArray:arr];
 
-        id langSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSpec(
             ATLoc(@"语言", @"Language"),
             self, NULL, @selector(getLanguageValue:),
-            kATTitleValueCell, @"AT_SPEC_LANG");
-        if (langSpec) [arr addObject:langSpec];
+            kATTitleValueCell, @"AT_SPEC_LANG") toArray:arr];
 
-        id debugSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSwitchSpec(
             ATLoc(@"调试日志", @"Debug Log"),
             self, @selector(setDebugLog:specifier:), @selector(getDebugLog:),
-            kATSwitchCell, @"AT_SPEC_DEBUG");
-        if (debugSpec) {
-            ATSpecSetProperty(debugSpec, @NO, @"default");
-            [arr addObject:debugSpec];
-        }
+            NO, @"AT_SPEC_DEBUG") toArray:arr];
 
-        id aboutSpec = ATMakeSpec(
+        [self appendIfNonNil:ATMakeSpec(
             ATLoc(@"关于", @"About"),
             self, NULL, @selector(getAboutValue:),
-            kATTitleValueCell, @"AT_SPEC_ABOUT");
-        if (aboutSpec) [arr addObject:aboutSpec];
+            kATTitleValueCell, @"AT_SPEC_ABOUT") toArray:arr];
 
         _specifiers = [arr copy];
     }
@@ -434,7 +305,7 @@ static id ATMakeGroupSpec(NSString *ident, NSString *name, NSString *footer)
         return ATLoc(@"未检测到 SpringBoard 注入", @"SpringBoard Not Hooked");
     }
     if (!(st & ATSTATE_BUTTON_HOOKED)) {
-        return ATLoc(@"未检测到物理操作按钮", @"No Action Button Detected");
+        return ATLoc(@"未检测到物理动作按钮", @"No Action Button Detected");
     }
     if (!ATReadPrefBool(CFSTR(ATKEY_ENABLED), ATDEF_ENABLED)) {
         return ATLoc(@"已停用", @"Disabled");
@@ -564,75 +435,26 @@ static id ATMakeGroupSpec(NSString *ident, NSString *name, NSString *footer)
     [self reloadSpecifierID:@"AT_SPEC_CUSTOM_LP_VAL" animated:NO];
 }
 
-- (id)getRespectSuppress:(id)sp
-{
-    return @(ATReadPrefBool(CFSTR(ATKEY_RESPECT_SUPPRESS), ATDEF_RESPECT_SUPPRESS));
-}
+- (id)getRespectSuppress:(id)sp   { return @(ATReadPrefBool(CFSTR(ATKEY_RESPECT_SUPPRESS), ATDEF_RESPECT_SUPPRESS)); }
+- (void)setRespectSuppress:(id)val specifier:(id)sp { ATWritePrefAndNotify(CFSTR(ATKEY_RESPECT_SUPPRESS), (__bridge CFPropertyListRef)@([val boolValue])); }
 
-- (void)setRespectSuppress:(id)val specifier:(id)sp
-{
-    ATWritePrefAndNotify(CFSTR(ATKEY_RESPECT_SUPPRESS), (__bridge CFPropertyListRef)@([val boolValue]));
-}
+- (id)getAllowScreenOff:(id)sp    { return @(ATReadPrefBool(CFSTR(ATKEY_ALLOW_SCREEN_OFF), ATDEF_ALLOW_SCREEN_OFF)); }
+- (void)setAllowScreenOff:(id)val specifier:(id)sp { ATWritePrefAndNotify(CFSTR(ATKEY_ALLOW_SCREEN_OFF), (__bridge CFPropertyListRef)@([val boolValue])); }
 
-- (id)getAllowScreenOff:(id)sp
-{
-    return @(ATReadPrefBool(CFSTR(ATKEY_ALLOW_SCREEN_OFF), ATDEF_ALLOW_SCREEN_OFF));
-}
+- (id)getAllowLocked:(id)sp       { return @(ATReadPrefBool(CFSTR(ATKEY_ALLOW_LOCKED), ATDEF_ALLOW_LOCKED)); }
+- (void)setAllowLocked:(id)val specifier:(id)sp { ATWritePrefAndNotify(CFSTR(ATKEY_ALLOW_LOCKED), (__bridge CFPropertyListRef)@([val boolValue])); }
 
-- (void)setAllowScreenOff:(id)val specifier:(id)sp
-{
-    ATWritePrefAndNotify(CFSTR(ATKEY_ALLOW_SCREEN_OFF), (__bridge CFPropertyListRef)@([val boolValue]));
-}
+- (id)getSuppressCoaching:(id)sp  { return @(ATReadPrefBool(CFSTR(ATKEY_SUPPRESS_COACHING), ATDEF_SUPPRESS_COACHING)); }
+- (void)setSuppressCoaching:(id)val specifier:(id)sp { ATWritePrefAndNotify(CFSTR(ATKEY_SUPPRESS_COACHING), (__bridge CFPropertyListRef)@([val boolValue])); }
 
-- (id)getAllowLocked:(id)sp
-{
-    return @(ATReadPrefBool(CFSTR(ATKEY_ALLOW_LOCKED), ATDEF_ALLOW_LOCKED));
-}
+- (id)getTapHaptic:(id)sp         { return @(ATReadPrefBool(CFSTR(ATKEY_TAP_HAPTIC), ATDEF_TAP_HAPTIC)); }
+- (void)setTapHaptic:(id)val specifier:(id)sp { ATWritePrefAndNotify(CFSTR(ATKEY_TAP_HAPTIC), (__bridge CFPropertyListRef)@([val boolValue])); }
 
-- (void)setAllowLocked:(id)val specifier:(id)sp
-{
-    ATWritePrefAndNotify(CFSTR(ATKEY_ALLOW_LOCKED), (__bridge CFPropertyListRef)@([val boolValue]));
-}
+- (id)getDebugLog:(id)sp          { return @(ATReadPrefBool(CFSTR(ATKEY_DEBUG_LOG), ATDEF_DEBUG_LOG)); }
+- (void)setDebugLog:(id)val specifier:(id)sp { ATWritePrefAndNotify(CFSTR(ATKEY_DEBUG_LOG), (__bridge CFPropertyListRef)@([val boolValue])); }
 
-- (id)getSuppressCoaching:(id)sp
-{
-    return @(ATReadPrefBool(CFSTR(ATKEY_SUPPRESS_COACHING), ATDEF_SUPPRESS_COACHING));
-}
-
-- (void)setSuppressCoaching:(id)val specifier:(id)sp
-{
-    ATWritePrefAndNotify(CFSTR(ATKEY_SUPPRESS_COACHING), (__bridge CFPropertyListRef)@([val boolValue]));
-}
-
-- (id)getTapHaptic:(id)sp
-{
-    return @(ATReadPrefBool(CFSTR(ATKEY_TAP_HAPTIC), ATDEF_TAP_HAPTIC));
-}
-
-- (void)setTapHaptic:(id)val specifier:(id)sp
-{
-    ATWritePrefAndNotify(CFSTR(ATKEY_TAP_HAPTIC), (__bridge CFPropertyListRef)@([val boolValue]));
-}
-
-- (id)getDebugLog:(id)sp
-{
-    return @(ATReadPrefBool(CFSTR(ATKEY_DEBUG_LOG), ATDEF_DEBUG_LOG));
-}
-
-- (void)setDebugLog:(id)val specifier:(id)sp
-{
-    ATWritePrefAndNotify(CFSTR(ATKEY_DEBUG_LOG), (__bridge CFPropertyListRef)@([val boolValue]));
-}
-
-- (id)getLanguageValue:(id)sp
-{
-    return ATCurrentLangDisplayName();
-}
-
-- (id)getAboutValue:(id)sp
-{
-    return @AT_VERSION;
-}
+- (id)getLanguageValue:(id)sp     { return ATCurrentLangDisplayName(); }
+- (id)getAboutValue:(id)sp        { return @AT_VERSION; }
 
 #pragma mark - 原生「动作按钮」页面跳转
 
@@ -689,8 +511,8 @@ static id ATMakeGroupSpec(NSString *ident, NSString *name, NSString *footer)
 - (void)confirmClearMultiTapActions:(id)sp
 {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:ATLoc(@"清除双击与三击动作？", @"Clear Double & Triple Actions?")
-                                                                   message:ATLoc(@"这会清除已设置的双击与三击动作，原生长按配置不受影响。",
-                                                                                 @"This clears your Double and Triple Press actions. Your native Long Press action will remain untouched.")
+                                                                   message:ATLoc(@"仅清除双击与三击动作，原生长按不受影响。",
+                                                                                 @"Clears Double and Triple Press actions. Native Long Press stays untouched.")
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:ATLoc(@"取消", @"Cancel")
                                               style:UIAlertActionStyleCancel
