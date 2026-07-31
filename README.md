@@ -4,12 +4,6 @@
 
 为 iPhone 动作按钮新增**双击**与**三击**触发，保留原生长按并深度融入系统原生 3D 设置界面。
 
-<p align="center">
-  <img src="screenshots/action-button-3d.jpg" width="260" alt="原生 3D 动作按钮界面" />
-  &nbsp;&nbsp;
-  <img src="screenshots/settings.jpg" width="260" alt="动作多击设置界面" />
-</p>
-
 ### 兼容环境
 
 - **设备**：iPhone 15 Pro 及更新配备动作按钮机型
@@ -67,6 +61,16 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for developer documentation.
 export THEOS=~/theos-roothide
 make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide   # or rootless
 ```
+
+---
+
+## 截图 / Screenshots
+
+<p align="center">
+  <img src="screenshots/action-button-3d.jpg" width="260" alt="原生 3D 动作按钮界面" />
+  &nbsp;&nbsp;
+  <img src="screenshots/settings.jpg" width="260" alt="动作多击设置界面" />
+</p>
 
 ## License
 
