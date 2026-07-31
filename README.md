@@ -1,6 +1,6 @@
 # ActionButtonPlus
 
-[English](#english)
+[English](#english) · [截图](#截图--screenshots)
 
 为 iPhone 动作按钮新增**双击**与**三击**触发，保留原生长按并深度融入系统原生 3D 设置界面。
 
@@ -33,6 +33,8 @@ make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide   # 或 rootless
 ---
 
 ## English
+
+[Screenshots](#截图--screenshots)
 
 Adds **Double Press** and **Triple Press** triggers to the iPhone Action Button while preserving native Long Press and integrating seamlessly into Apple's 3D Action Button settings.
 
