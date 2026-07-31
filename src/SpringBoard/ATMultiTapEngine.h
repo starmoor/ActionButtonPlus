@@ -26,9 +26,10 @@ extern "C" {
 void ATEngineBootstrap(const ATSpringBoardOrigIMPs *imps, ATInstallDataSourceHookFn installDSHook);
 void ATEngineUpdateSelectedActionOrigIMP(IMP origIMP);
 
-// 偏好重载与状态位掩码广播
+// 偏好重载、状态位掩码广播与按需诊断快照
 void ATEngineReloadPrefsLive(void);
 void ATEnginePublishRuntimeState(void);
+void ATEngineDumpDiagSnapshot(void);
 
 // 绑定 SBRingerHardwareButton 实例（初始化 / 协调器就绪 / 按下时惰性调用）
 void ATEngineAttachRingerButton(id btn);

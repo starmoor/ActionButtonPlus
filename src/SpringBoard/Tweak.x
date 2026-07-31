@@ -176,12 +176,15 @@ static BOOL H_shouldPerformWhenSuppressed(id self, SEL _cmd)
         ATLog("ctor: ringerCls=%@ arbiterCls=%@ sysCtrlCls=%@ sysActCls=%@",
               ringerCls, arbiterCls, sysCtrlCls, sysActCls);
 
-        int t1 = 0, t2 = 0;
+        int t1 = 0, t2 = 0, t3 = 0;
         notify_register_dispatch(AT_NOTE_PREFS_CHANGED, &t1, dispatch_get_main_queue(), ^(__unused int tok) {
             ATEngineReloadPrefsLive();
         });
         notify_register_dispatch(AT_NOTE_STATUS_REQ, &t2, dispatch_get_main_queue(), ^(__unused int tok) {
             ATEnginePublishRuntimeState();
+        });
+        notify_register_dispatch(AT_NOTE_DIAG_REQ, &t3, dispatch_get_main_queue(), ^(__unused int tok) {
+            ATEngineDumpDiagSnapshot();
         });
     }
 }

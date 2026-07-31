@@ -24,7 +24,9 @@
 #define AT_NOTE_PREFS_CHANGED  "com.starmoor.actionbuttonplus.prefschanged" // Settings/Prefs -> SB：热重载参数与动作缓存
 #define AT_NOTE_STATUS_REQ     "com.starmoor.actionbuttonplus.statusreq"    // Prefs -> SB：请求立即刷新运行状态位掩码
 #define AT_NOTE_STATE          "com.starmoor.actionbuttonplus.state"        // SB -> Prefs：64-bit 运行状态位掩码
+#define AT_NOTE_DIAG_REQ       "com.starmoor.actionbuttonplus.diag"         // AI/CLI -> SB：按需导出运行态 JSON 快照
 #define AT_NOTE_LANG_CHANGED   "com.starmoor.actionbuttonplus.langchanged"  // Preferences 进程内：语言切换同步
+#define AT_DIAG_SNAPSHOT_PATH  "/tmp/actionbuttonplus_diag.json"
 
 // Preferences 进程内通知：从独立偏好页点进某个触发槽时，告知 Settings 融合模块直接切到对应分段
 #define AT_LOCAL_OPEN_SLOT_NOTE @"com.starmoor.actionbuttonplus.openslot"

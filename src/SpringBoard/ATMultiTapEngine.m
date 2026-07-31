@@ -57,6 +57,16 @@ static BOOL     gBypassHook             = NO;
 static BOOL     gExecutingMultiTap      = NO;
 static id       gTemporaryOverrideAct   = nil;
 
+// 最近一次按键决策（供按需诊断快照读取）
+static NSString *gLastEventReason       = @"none";
+static double    gLastEventTimestamp    = 0.0;
+
+static void ATRecordDiagEvent(NSString *reason)
+{
+    gLastEventReason = reason ?: @"unknown";
+    gLastEventTimestamp = [[NSDate date] timeIntervalSince1970];
+}
+
 #pragma mark - 定时器辅助
 
 static void ATCancelTimer(dispatch_source_t __strong *timerRef)
@@ -301,6 +311,7 @@ static BOOL ATCanExecuteMultiTapNow(void)
             if (bl && [bl respondsToSelector:@selector(screenIsOn)]) {
                 BOOL on = ((BOOL (*)(id, SEL))objc_msgSend)(bl, @selector(screenIsOn));
                 if (!on) {
+                    ATRecordDiagEvent(@"blocked_screen_off");
                     ATLog("Blocked multi-tap: screen is off");
                     return NO;
                 }
@@ -314,6 +325,7 @@ static BOOL ATCanExecuteMultiTapNow(void)
             if (ls && [ls respondsToSelector:@selector(isUILocked)]) {
                 BOOL locked = ((BOOL (*)(id, SEL))objc_msgSend)(ls, @selector(isUILocked));
                 if (locked) {
+                    ATRecordDiagEvent(@"blocked_locked");
                     ATLog("Blocked multi-tap: device is locked");
                     return NO;
                 }
@@ -344,6 +356,7 @@ static void ATExecuteMultiTapAction(id btn, id arbiter, id targetAction)
     }
 
     id arbiterArg = arbiter ?: gLastArbiter;
+    ATRecordDiagEvent(targetAction == gTripleAction ? @"exec_triple" : @"exec_double");
     ATLog("Executing multi-tap action: %@", targetAction);
 
     @try {
@@ -390,12 +403,14 @@ void ATEngineHandleButtonDown(id btn, SEL _cmd, id arbiter)
     }
 
     if (!gEnabled || (!gDoubleAction && !gTripleAction)) {
+        ATRecordDiagEvent(!gEnabled ? @"passthrough_disabled" : @"passthrough_unconfigured");
         ATLog("buttonDown passthrough: enabled=%d d=%@ t=%@", gEnabled, gDoubleAction, gTripleAction);
         ((void (*)(id, SEL, id))gOrig.buttonDown)(btn, _cmd, arbiter);
         return;
     }
 
     if (ATIsSceneOverrideOrCameraActive(btn)) {
+        ATRecordDiagEvent(@"passthrough_scene_override");
         gPassThroughCurrentPress = YES;
         ATCancelTimer(&gMultiTapTimer);
         ATCancelTimer(&gPreviewTimer);
@@ -455,6 +470,7 @@ void ATEngineHandleButtonLongPress(id btn, SEL _cmd, id arbiter)
     ATCancelTimer(&gMultiTapTimer);
     gTapCount = 0;
     gDidFireLongPress = YES;
+    ATRecordDiagEvent(@"native_long_press");
 
     if (!gForwardedDown) {
         gForwardedDown = YES;
@@ -594,4 +610,66 @@ BOOL ATEngineShouldSuppressCoaching(void)
 BOOL ATEngineShouldForcePerformWhenSuppressed(void)
 {
     return (gExecutingMultiTap && !gRespectSuppression);
+}
+
+#pragma mark - 按需诊断快照导出
+
+void ATEngineDumpDiagSnapshot(void)
+{
+    @autoreleasepool {
+        NSDictionary *prefs = ATCopyLivePrefsDict();
+        NSString *dName = ATDescribeStaccatoAction(gDoubleArchive, prefs[@ATKEY_DOUBLE_SECTION], prefs[@ATKEY_DOUBLE_NAME], NO) ?: @"";
+        NSString *tName = ATDescribeStaccatoAction(gTripleArchive, prefs[@ATKEY_TRIPLE_SECTION], prefs[@ATKEY_TRIPLE_NAME], NO) ?: @"";
+
+        NSDictionary *payload = @{
+            @"version": @AT_VERSION,
+            @"pid": @(getpid()),
+            @"timestamp": @((long long)[[NSDate date] timeIntervalSince1970]),
+            @"state": @{
+                @"sbAlive": @YES,
+                @"enabled": @(gEnabled),
+                @"buttonHooked": @(gRingerButton != nil),
+                @"dataSourceObserved": @(gObservedDataSource != nil),
+                @"doubleConfigured": @(gDoubleAction != nil),
+                @"tripleConfigured": @(gTripleAction != nil),
+            },
+            @"actions": @{
+                @"doubleName": dName,
+                @"doubleArchiveBytes": @(gDoubleArchive.length),
+                @"tripleName": tName,
+                @"tripleArchiveBytes": @(gTripleArchive.length),
+            },
+            @"config": @{
+                @"multiTapWindowMs": @(gMultiTapWindowMs),
+                @"previewDelayMs": @(gPreviewDelayMs),
+                @"customLongPressEnabled": @(gCustomLongPressOn),
+                @"customLongPressMs": @(gCustomLongPressMs),
+                @"lastStockLongPressSec": @(gLastStockLPTimeout),
+                @"respectSuppression": @(gRespectSuppression),
+                @"allowScreenOff": @(gAllowScreenOff),
+                @"allowLocked": @(gAllowLocked),
+                @"suppressCoaching": @(gSuppressCoaching),
+                @"tapHaptic": @(gTapHaptic),
+                @"debugLog": @(gATDebugLog),
+            },
+            @"runtime": @{
+                @"tapCount": @(gTapCount),
+                @"buttonDown": @(gButtonDown),
+                @"bypassHook": @(gBypassHook),
+                @"lastEvent": gLastEventReason ?: @"none",
+                @"lastEventTimestamp": @((long long)gLastEventTimestamp),
+            },
+        };
+
+        NSError *err = nil;
+        NSData *json = [NSJSONSerialization dataWithJSONObject:payload
+                                                       options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys
+                                                         error:&err];
+        if (!json || err) return;
+
+        NSString *path = AT_JBROOT(@AT_DIAG_SNAPSHOT_PATH);
+        if (![json writeToFile:path atomically:YES]) {
+            [json writeToFile:@AT_DIAG_SNAPSHOT_PATH atomically:YES];
+        }
+    }
 }
