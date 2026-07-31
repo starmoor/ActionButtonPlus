@@ -69,9 +69,9 @@ make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide   # or rootless
 ## 截图 / Screenshots
 
 <p align="center">
-  <img src="screenshots/action-button-3d.jpg" width="260" alt="原生 3D 动作按钮界面" />
+  <img src="screenshots/action-button-3d.png" width="280" alt="原生 3D 动作按钮界面" />
   &nbsp;&nbsp;
-  <img src="screenshots/settings.jpg" width="260" alt="动作多击设置界面" />
+  <img src="screenshots/settings.png" width="280" alt="动作多击设置界面" />
 </p>
 
 ## License
